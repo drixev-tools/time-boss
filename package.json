@@ -1,6 +1,6 @@
 {
-  "name": "timeboss",
-  "displayName": "TimeBoss",
+  "name": "time-boss",
+  "displayName": "Time Boss",
   "description": "Flexible Pomodoro focus timer for developers",
   "version": "0.1.1",
   "publisher": "drixev",
