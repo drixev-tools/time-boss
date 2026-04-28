@@ -1,0 +1,381 @@
+/* TimeBoss Sidebar Panel Styles
+   All colors use VS Code CSS variables — no hardcoded colors. */
+
+* {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+}
+
+/* WebviewView iframes in the side bar often get no implicit height; without this the view can be blank. */
+html {
+  width: 100%;
+  min-height: 100%;
+}
+body {
+  min-width: 100%;
+  min-height: 100%;
+  font-family: var(--vscode-font-family);
+  font-size: var(--vscode-font-size);
+  font-weight: var(--vscode-font-weight);
+  color: var(--vscode-foreground);
+  background-color: var(--vscode-sideBar-background);
+  padding: 12px;
+  line-height: 1.4;
+}
+
+/* ─── Sections ──────────────────────────────────────────────────── */
+
+section {
+  margin-bottom: 20px;
+}
+
+.section-title {
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--vscode-descriptionForeground);
+  margin-bottom: 10px;
+}
+
+/* ─── Timer Ring ────────────────────────────────────────────────── */
+
+.timer-section {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+}
+
+.ring-container {
+  position: relative;
+  width: 160px;
+  height: 160px;
+}
+
+.ring-svg {
+  width: 160px;
+  height: 160px;
+  transform: rotate(-90deg);
+}
+
+.ring-track {
+  fill: none;
+  stroke: var(--vscode-editorWidget-border);
+  stroke-width: 8;
+}
+
+.ring-progress {
+  fill: none;
+  stroke: var(--vscode-progressBar-background);
+  stroke-width: 8;
+  stroke-linecap: round;
+  /* stroke-dasharray and stroke-dashoffset set by JS */
+  transition: stroke-dashoffset 0.9s linear, stroke 0.3s ease;
+}
+
+/* Break sessions use a secondary accent color to signal rest time */
+.ring-progress.ring-break {
+  stroke: var(--vscode-statusBarItem-errorBackground, var(--vscode-errorForeground, var(--vscode-progressBar-background)));
+}
+
+.ring-label {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+}
+
+.timer-text {
+  font-size: 28px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--vscode-foreground);
+  letter-spacing: -0.5px;
+}
+
+.phase-text {
+  font-size: 10px;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--vscode-descriptionForeground);
+}
+
+/* ─── Mode Chips ────────────────────────────────────────────────── */
+
+.mode-chips {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+  justify-content: center;
+}
+
+.chip {
+  padding: 3px 10px;
+  border-radius: 12px;
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--vscode-descriptionForeground);
+  background-color: var(--vscode-badge-background);
+  opacity: 0.5;
+  transition: opacity 0.2s;
+}
+
+.chip.active {
+  color: var(--vscode-badge-foreground);
+  opacity: 1;
+}
+
+.chip-flow.active {
+  background-color: var(--vscode-statusBarItem-warningBackground, var(--vscode-badge-background));
+  color: var(--vscode-statusBarItem-warningForeground, var(--vscode-badge-foreground));
+}
+
+/* ─── Session Dots ──────────────────────────────────────────────── */
+
+.session-dots {
+  display: flex;
+  gap: 6px;
+  justify-content: center;
+  flex-wrap: wrap;
+  min-height: 12px;
+}
+
+.dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  border: 2px solid var(--vscode-progressBar-background);
+  background-color: transparent;
+  transition: background-color 0.2s;
+}
+
+.dot.done {
+  background-color: var(--vscode-progressBar-background);
+}
+
+.dot.current {
+  background-color: var(--vscode-progressBar-background);
+  animation: pulse 1.2s ease-in-out infinite;
+}
+
+@keyframes pulse {
+  0%, 100% { opacity: 1; transform: scale(1); }
+  50% { opacity: 0.5; transform: scale(0.85); }
+}
+
+/* ─── Controls ──────────────────────────────────────────────────── */
+
+.controls {
+  display: flex;
+  gap: 8px;
+  justify-content: center;
+}
+
+.btn {
+  cursor: pointer;
+  border: none;
+  background: none;
+  color: var(--vscode-foreground);
+  border-radius: 4px;
+  padding: 4px 8px;
+  font-size: var(--vscode-font-size);
+  font-family: var(--vscode-font-family);
+  transition: background-color 0.15s, opacity 0.15s;
+}
+
+.btn:hover {
+  background-color: var(--vscode-toolbar-hoverBackground);
+}
+
+.btn:focus {
+  outline: 1px solid var(--vscode-focusBorder);
+  outline-offset: 2px;
+}
+
+.btn:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.btn-icon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  border-radius: 50%;
+  fill: var(--vscode-foreground);
+}
+
+.btn-icon svg {
+  fill: var(--vscode-foreground);
+}
+
+/* ─── Stats ─────────────────────────────────────────────────────── */
+
+.stats-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.stat-item {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 8px;
+  background-color: var(--vscode-editorWidget-background, var(--vscode-sideBar-background));
+  border: 1px solid var(--vscode-editorWidget-border);
+  border-radius: 6px;
+}
+
+.stat-value {
+  font-size: 18px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--vscode-foreground);
+}
+
+.stat-label {
+  font-size: 10px;
+  color: var(--vscode-descriptionForeground);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+/* ─── 7-Day Chart ───────────────────────────────────────────────── */
+
+.chart {
+  display: flex;
+  align-items: flex-end;
+  gap: 5px;
+  height: 60px;
+}
+
+.chart-bar-wrap {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  flex: 1;
+}
+
+.chart-bar {
+  width: 100%;
+  background-color: var(--vscode-progressBar-background);
+  border-radius: 3px 3px 0 0;
+  min-height: 2px;
+  transition: height 0.3s ease;
+}
+
+.chart-bar.empty {
+  background-color: var(--vscode-editorWidget-border);
+}
+
+.chart-label {
+  font-size: 9px;
+  color: var(--vscode-descriptionForeground);
+  text-align: center;
+}
+
+/* ─── Settings ──────────────────────────────────────────────────── */
+
+.settings-section {
+  border-top: 1px solid var(--vscode-editorWidget-border);
+  padding-top: 16px;
+}
+
+.setting-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 5px 0;
+}
+
+.setting-label,
+.toggle-label {
+  font-size: var(--vscode-font-size);
+  color: var(--vscode-foreground);
+  cursor: default;
+}
+
+/* ─── Steppers ──────────────────────────────────────────────────── */
+
+.stepper {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.btn-stepper {
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 4px;
+  font-size: 16px;
+  line-height: 1;
+}
+
+.stepper-value {
+  font-size: var(--vscode-font-size);
+  font-variant-numeric: tabular-nums;
+  min-width: 24px;
+  text-align: center;
+  color: var(--vscode-foreground);
+}
+
+.stepper-unit {
+  font-size: 10px;
+  color: var(--vscode-descriptionForeground);
+  min-width: 20px;
+}
+
+/* ─── Toggle ────────────────────────────────────────────────────── */
+
+.toggle {
+  position: relative;
+  width: 36px;
+  height: 20px;
+  border-radius: 10px;
+  border: none;
+  background-color: var(--vscode-editorWidget-border);
+  cursor: pointer;
+  padding: 0;
+  transition: background-color 0.2s;
+  flex-shrink: 0;
+}
+
+.toggle::after {
+  content: '';
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background-color: var(--vscode-foreground);
+  transition: transform 0.2s;
+}
+
+.toggle[aria-checked="true"] {
+  background-color: var(--vscode-progressBar-background);
+}
+
+.toggle[aria-checked="true"]::after {
+  transform: translateX(16px);
+}
+
+.toggle:focus {
+  outline: 1px solid var(--vscode-focusBorder);
+  outline-offset: 2px;
+}

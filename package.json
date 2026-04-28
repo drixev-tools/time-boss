@@ -1,0 +1,175 @@
+{
+  "name": "timeboss",
+  "displayName": "TimeBoss",
+  "description": "Flexible Pomodoro focus timer for developers",
+  "version": "0.1.0",
+  "publisher": "drixev",
+  "license": "SEE LICENSE IN LICENSE.md",
+  "engines": {
+    "vscode": "^1.85.0"
+  },
+  "categories": [
+    "Other"
+  ],
+  "activationEvents": [
+    "onStartupFinished"
+  ],
+  "main": "./out/src/extension.js",
+  "contributes": {
+    "commands": [
+      {
+        "command": "TimeBoss.start",
+        "title": "TimeBoss: Start Session",
+        "icon": "$(play)"
+      },
+      {
+        "command": "TimeBoss.pause",
+        "title": "TimeBoss: Pause / Resume",
+        "icon": "$(debug-pause)"
+      },
+      {
+        "command": "TimeBoss.skip",
+        "title": "TimeBoss: Skip Break",
+        "icon": "$(debug-step-over)"
+      },
+      {
+        "command": "TimeBoss.stop",
+        "title": "TimeBoss: Stop Session",
+        "icon": "$(debug-stop)"
+      },
+      {
+        "command": "TimeBoss.openPanel",
+        "title": "TimeBoss: Open Panel",
+        "icon": "$(zap)"
+      },
+      {
+        "command": "TimeBoss.toggleFlowMode",
+        "title": "TimeBoss: Toggle Flow Mode",
+        "icon": "$(watch)"
+      },
+      {
+        "command": "TimeBoss.resetToday",
+        "title": "TimeBoss: Reset Today's Stats",
+        "icon": "$(settings-gear)"
+      },
+      {
+        "command": "TimeBoss.resetAll",
+        "title": "TimeBoss: Reset All Stats",
+        "icon": "$(trash)"
+      }
+    ],
+    "viewsContainers": {
+      "activitybar": [
+        {
+          "id": "TimeBoss",
+          "title": "TimeBoss",
+          "icon": "$(zap)"
+        }
+      ]
+    },
+    "views": {
+      "TimeBoss": [
+        {
+          "type": "webview",
+          "id": "TimeBoss.panel",
+          "name": "Focus Timer",
+          "icon": "$(zap)",
+          "contextualTitle": "TimeBoss"
+        }
+      ]
+    },
+    "configuration": {
+      "title": "TimeBoss",
+      "properties": {
+        "TimeBoss.focusDuration": {
+          "type": "number",
+          "default": 25,
+          "minimum": 5,
+          "maximum": 120,
+          "description": "Focus session duration in minutes"
+        },
+        "TimeBoss.shortBreakDuration": {
+          "type": "number",
+          "default": 5,
+          "minimum": 1,
+          "maximum": 30,
+          "description": "Short break duration in minutes"
+        },
+        "TimeBoss.longBreakDuration": {
+          "type": "number",
+          "default": 15,
+          "minimum": 5,
+          "maximum": 60,
+          "description": "Long break duration in minutes"
+        },
+        "TimeBoss.sessionsBeforeLongBreak": {
+          "type": "number",
+          "default": 4,
+          "minimum": 2,
+          "maximum": 8,
+          "description": "Number of focus sessions before a long break"
+        },
+        "TimeBoss.idleThreshold": {
+          "type": "number",
+          "default": 120,
+          "minimum": 30,
+          "maximum": 600,
+          "description": "Seconds of inactivity before auto-pausing"
+        },
+        "TimeBoss.activityDetectionEnabled": {
+          "type": "boolean",
+          "default": true,
+          "description": "Automatically pause the timer when idle"
+        },
+        "TimeBoss.autoStartBreaks": {
+          "type": "boolean",
+          "default": false,
+          "description": "Automatically start break timers after a focus session"
+        },
+        "TimeBoss.autoStartFocus": {
+          "type": "boolean",
+          "default": false,
+          "description": "Automatically start the next focus session after a break"
+        },
+        "TimeBoss.flowModeEnabled": {
+          "type": "boolean",
+          "default": false,
+          "description": "Enable Flow Mode — no break prompts, sessions loop silently"
+        },
+        "TimeBoss.showInStatusBar": {
+          "type": "boolean",
+          "default": true,
+          "description": "Show timer countdown in the status bar"
+        },
+        "TimeBoss.blockEditor": {
+          "type": "boolean",
+          "default": false,
+          "description": "Block the editor with a modal dialog when a break prompt fires, until the user takes action"
+        }
+      }
+    }
+  },
+  "scripts": {
+    "vscode:prepublish": "npm run compile",
+    "compile": "tsc -p ./",
+    "watch": "tsc -watch -p ./",
+    "lint": "eslint src --ext ts",
+    "test": "node ./out/test/runTest.js",
+    "package": "vsce package"
+  },
+  "devDependencies": {
+    "@types/mocha": "^10.0.0",
+    "@types/node": "^20.0.0",
+    "@types/sinon": "^17.0.0",
+    "@types/vscode": "^1.85.0",
+    "@typescript-eslint/eslint-plugin": "^7.0.0",
+    "@typescript-eslint/parser": "^7.0.0",
+    "@vscode/test-electron": "^2.3.0",
+    "@vscode/vsce": "^2.24.0",
+    "eslint": "^8.57.0",
+    "glob": "^10.5.0",
+    "mocha": "^10.0.0",
+    "sinon": "^17.0.0",
+    "typescript": "~5.4.0"
+  }
+}
