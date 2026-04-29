@@ -192,6 +192,49 @@ suite('SessionManager', () => {
     clock.tick(60_000 + 100)
   })
 
+  test('flow mode ON + blockEditor ON: timer complete emits breakPrompt (modal override)', done => {
+    // When blockEditor is true the user opted in to modal interruptions —
+    // prompt events fire even in flow mode so extension.ts can show the modal.
+    const isolatedEngine = new TimerEngine()
+    const cfg = makeConfig({ focusDuration: 1, flowModeEnabled: true, blockEditor: true })
+    const m = new SessionManager(isolatedEngine, storage, cfg)
+    m.on('breakPrompt', (_bt: BreakType) => {
+      m.dispose()
+      isolatedEngine.dispose()
+      done()
+    })
+    m.startFocus()
+    clock.tick(60_000 + 100)
+  })
+
+  test('flow mode ON + blockEditor ON: breakPrompt goes to BREAK_PROMPT phase', done => {
+    const isolatedEngine = new TimerEngine()
+    const cfg = makeConfig({ focusDuration: 1, flowModeEnabled: true, blockEditor: true })
+    const m = new SessionManager(isolatedEngine, storage, cfg)
+    m.on('breakPrompt', () => {
+      assert.strictEqual(m.getPhase(), SessionPhase.BREAK_PROMPT)
+      m.dispose()
+      isolatedEngine.dispose()
+      done()
+    })
+    m.startFocus()
+    clock.tick(60_000 + 100)
+  })
+
+  test('flow mode ON + blockEditor ON: focusPrompt fires after break ends', done => {
+    // Same override logic: block-editor setting causes focusPrompt to fire in flow mode.
+    const isolatedEngine = new TimerEngine()
+    const cfg = makeConfig({ shortBreakDuration: 1, flowModeEnabled: true, blockEditor: true })
+    const m = new SessionManager(isolatedEngine, storage, cfg)
+    m.on('focusPrompt', (_bt: BreakType) => {
+      m.dispose()
+      isolatedEngine.dispose()
+      done()
+    })
+    m.startBreak(BreakType.SHORT_BREAK)
+    clock.tick(60_000 + 100)
+  })
+
   test('updateConfig() does not reset the running timer', () => {
     manager.startFocus()
     clock.tick(5000)
@@ -307,13 +350,41 @@ suite('SessionManager', () => {
     const isolatedEngine = new TimerEngine()
     const cfg = makeConfig({ shortBreakDuration: 1, flowModeEnabled: false })
     const m = new SessionManager(isolatedEngine, storage, cfg)
-    m.on('focusPrompt', () => {
+    m.on('focusPrompt', (_bt: BreakType) => {
       m.dispose()
       isolatedEngine.dispose()
       done()
     })
     // Start a short break directly — simulates state after breakPrompt was handled
     m.startBreak(BreakType.SHORT_BREAK)
+    clock.tick(60_000 + 100)
+  })
+
+  test('focusPrompt carries SHORT_BREAK type when a short break ends', done => {
+    const isolatedEngine = new TimerEngine()
+    const cfg = makeConfig({ shortBreakDuration: 1, flowModeEnabled: false })
+    const m = new SessionManager(isolatedEngine, storage, cfg)
+    m.on('focusPrompt', (bt: BreakType) => {
+      assert.strictEqual(bt, BreakType.SHORT_BREAK)
+      m.dispose()
+      isolatedEngine.dispose()
+      done()
+    })
+    m.startBreak(BreakType.SHORT_BREAK)
+    clock.tick(60_000 + 100)
+  })
+
+  test('focusPrompt carries LONG_BREAK type when a long break ends', done => {
+    const isolatedEngine = new TimerEngine()
+    const cfg = makeConfig({ longBreakDuration: 1, flowModeEnabled: false })
+    const m = new SessionManager(isolatedEngine, storage, cfg)
+    m.on('focusPrompt', (bt: BreakType) => {
+      assert.strictEqual(bt, BreakType.LONG_BREAK)
+      m.dispose()
+      isolatedEngine.dispose()
+      done()
+    })
+    m.startBreak(BreakType.LONG_BREAK)
     clock.tick(60_000 + 100)
   })
 

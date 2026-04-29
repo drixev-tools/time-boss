@@ -18,9 +18,6 @@ export const DEFAULT_CONFIG: UserConfig = {
 /** globalState key prefix for session storage. */
 export const SESSION_KEY_PREFIX = 'TimeBoss:sessions:'
 
-/** globalState key for user configuration. */
-export const CONFIG_KEY = 'TimeBoss:config'
-
 /** Number of days to retain session history before pruning. */
 export const HISTORY_RETENTION_DAYS = 90
 

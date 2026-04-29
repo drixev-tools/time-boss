@@ -1,10 +1,10 @@
 import * as vscode from 'vscode'
 import { logError } from '../utils/log'
 import { Session, UserConfig, DayStats } from '../types'
-import { DEFAULT_CONFIG, SESSION_KEY_PREFIX, CONFIG_KEY } from '../utils/constants'
+import { DEFAULT_CONFIG, SESSION_KEY_PREFIX } from '../utils/constants'
 import { computeDayStats, getTodayDateString } from './StatsAggregator'
 
-/** Provides safe read/write access to VS Code globalState. */
+/** Provides safe read/write access to VS Code globalState and workspace settings. */
 export class StorageService implements vscode.Disposable {
   private readonly disposables: vscode.Disposable[] = []
 
@@ -47,21 +47,48 @@ export class StorageService implements vscode.Disposable {
     }
   }
 
-  /** Load user config, merging any stored partial over the defaults. */
+  /**
+   * Load user config from VS Code workspace settings (`TimeBoss.*`).
+   * Falls back to DEFAULT_CONFIG for any field not explicitly set.
+   * VS Code settings are the single source of truth for UserConfig — nothing is read from globalState.
+   */
   loadConfig(): UserConfig {
     try {
-      const stored = this.state.get<Partial<UserConfig>>(CONFIG_KEY, {})
-      return { ...DEFAULT_CONFIG, ...stored }
+      const cfg = vscode.workspace.getConfiguration('TimeBoss')
+      return {
+        focusDuration:           cfg.get<number>('focusDuration',           DEFAULT_CONFIG.focusDuration),
+        shortBreakDuration:      cfg.get<number>('shortBreakDuration',      DEFAULT_CONFIG.shortBreakDuration),
+        longBreakDuration:       cfg.get<number>('longBreakDuration',       DEFAULT_CONFIG.longBreakDuration),
+        sessionsBeforeLongBreak: cfg.get<number>('sessionsBeforeLongBreak', DEFAULT_CONFIG.sessionsBeforeLongBreak),
+        idleThreshold:           cfg.get<number>('idleThreshold',           DEFAULT_CONFIG.idleThreshold),
+        activityDetectionEnabled: cfg.get<boolean>('activityDetectionEnabled', DEFAULT_CONFIG.activityDetectionEnabled),
+        autoStartBreaks:         cfg.get<boolean>('autoStartBreaks',        DEFAULT_CONFIG.autoStartBreaks),
+        autoStartFocus:          cfg.get<boolean>('autoStartFocus',         DEFAULT_CONFIG.autoStartFocus),
+        flowModeEnabled:         cfg.get<boolean>('flowModeEnabled',        DEFAULT_CONFIG.flowModeEnabled),
+        showInStatusBar:         cfg.get<boolean>('showInStatusBar',        DEFAULT_CONFIG.showInStatusBar),
+        blockEditor:             cfg.get<boolean>('blockEditor',            DEFAULT_CONFIG.blockEditor),
+      }
     } catch (err) {
       logError('[TimeBoss] loadConfig error, using defaults:', err)
       return { ...DEFAULT_CONFIG }
     }
   }
 
-  /** Persist user config to globalState. */
-  async saveConfig(config: UserConfig): Promise<void> {
+  /**
+   * Persist a partial user config update back to VS Code workspace settings.
+   * Each changed field is written individually so the VS Code Settings UI
+   * reflects the new value immediately.
+   */
+  async saveConfig(config: Partial<UserConfig>): Promise<void> {
     try {
-      await this.state.update(CONFIG_KEY, config)
+      const cfg = vscode.workspace.getConfiguration('TimeBoss')
+      const keys = Object.keys(config) as Array<keyof UserConfig>
+      for (const key of keys) {
+        const value = config[key]
+        if (value !== undefined) {
+          await cfg.update(key, value, vscode.ConfigurationTarget.Global)
+        }
+      }
     } catch (err) {
       logError('[TimeBoss] saveConfig error:', err)
     }

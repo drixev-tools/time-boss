@@ -2,7 +2,7 @@
   "name": "time-boss",
   "displayName": "Time Boss",
   "description": "Flexible Pomodoro focus timer for developers",
-  "version": "0.1.1",
+  "version": "0.2.0",
   "publisher": "drixev",
   "license": "SEE LICENSE IN LICENSE.md",
   "icon": "src/images/icon.png",

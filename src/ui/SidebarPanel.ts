@@ -429,6 +429,9 @@ export class SidebarPanel implements vscode.Disposable, vscode.WebviewViewProvid
 
       case 'updateConfig':
         if (msg.payload) {
+          // Persist the changed fields to VS Code workspace settings first so the
+          // Settings UI reflects the new values immediately, then update in-memory config.
+          this.storage.saveConfig(msg.payload).catch(() => { /* errors logged in StorageService */ })
           this.sessionManager.updateConfig(msg.payload)
           // Echo back the new config so the panel shows the persisted values
           this.sendStateUpdate()

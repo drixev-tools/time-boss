@@ -372,7 +372,7 @@ function wireSteppers(minusEl, plusEl, valueEl, min, max, configKey) {
   }
 }
 
-wireSteppers(focusMinusEl,      focusPlusEl,      focusValueEl,      5,  120, 'focusDuration')
+wireSteppers(focusMinusEl,      focusPlusEl,      focusValueEl,      1,  120, 'focusDuration')
 wireSteppers(shortBreakMinusEl, shortBreakPlusEl, shortBreakValueEl, 1,  30,  'shortBreakDuration')
 wireSteppers(longBreakMinusEl,  longBreakPlusEl,  longBreakValueEl,  5,  60,  'longBreakDuration')
 wireSteppers(sessionsMinusEl,   sessionsPlusEl,   sessionsValueEl,   2,  8,   'sessionsBeforeLongBreak')

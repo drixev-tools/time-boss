@@ -70,11 +70,17 @@ export function activate(context: vscode.ExtensionContext): void {
         // When blockEditor is enabled the user explicitly opted in to a modal
         // dialog that holds focus until they take action — this is intentional.
         const useModal = vscode.workspace.getConfiguration('TimeBoss').get<boolean>('blockEditor', false)
-        const action = await notifications.showBreakPrompt(breakType, useModal)
+        // extendMinutes comes from the current focus duration config so the button label
+        // and the actual extension amount always match (FR-02 / FR-04).
+        const extendMinutes = sessionManager.getConfig().focusDuration
+        // Pass flow mode so the notification shows a softer message when the user was
+        // in a flow state (only visible when blockEditor=true forces a modal).
+        const isFlowMode = sessionManager.getIsFlowMode()
+        const action = await notifications.showBreakPrompt(breakType, extendMinutes, useModal, isFlowMode)
         switch (action) {
-          case 'TAKE_BREAK': sessionManager.startBreak(breakType); break
-          case 'EXTEND_5':   sessionManager.extendSession(5);      break
-          case 'SKIP':       sessionManager.stop();                break
+          case 'TAKE_BREAK': sessionManager.startBreak(breakType);          break
+          case 'EXTEND':     sessionManager.extendSession(extendMinutes);   break
+          case 'SKIP':       sessionManager.stop();                         break
         }
       } catch (err: unknown) {
         logError('[TimeBoss] breakPrompt handler error', err)
@@ -83,17 +89,24 @@ export function activate(context: vscode.ExtensionContext): void {
   })
 
   // Wire focus prompt — fires when a BREAK session ends (suppressed by SessionManager in flow mode)
-  sessionManager.on('focusPrompt', () => {
+  sessionManager.on('focusPrompt', (breakType: BreakType) => {
     void (async (): Promise<void> => {
       try {
         // Read blockEditor directly from VS Code configuration at notification time so
         // the setting change takes effect without restarting the extension.
         const useModal = vscode.workspace.getConfiguration('TimeBoss').get<boolean>('blockEditor', false)
-        const action = await notifications.showFocusPrompt(useModal)
+        // extendMinutes comes from the break duration that just ended (FR-07 / FR-09).
+        const cfg = sessionManager.getConfig()
+        const extendMinutes =
+          breakType === BreakType.LONG_BREAK ? cfg.longBreakDuration : cfg.shortBreakDuration
+        // Pass flow mode so the notification shows a softer message when the user was
+        // in a flow state (only visible when blockEditor=true forces a modal).
+        const isFlowMode = sessionManager.getIsFlowMode()
+        const action = await notifications.showFocusPrompt(extendMinutes, useModal, isFlowMode)
         switch (action) {
-          case 'START_FOCUS': sessionManager.startFocus(); break
-          case 'EXTEND_5':    sessionManager.extendSession(5); break
-          case 'SKIP':        sessionManager.stop(); break
+          case 'START_FOCUS': sessionManager.startFocus();                  break
+          case 'EXTEND':      sessionManager.extendSession(extendMinutes);  break
+          case 'SKIP':        sessionManager.stop();                        break
         }
       } catch (err: unknown) {
         logError('[TimeBoss] focusPrompt handler error', err)

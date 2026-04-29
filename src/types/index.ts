@@ -79,13 +79,13 @@ export interface UserConfig {
  * The action chosen by the user (or inferred from dismissal) in the break prompt notification.
  * 'SKIP' is also returned when the user dismisses the notification without clicking a button.
  */
-export type BreakAction = 'TAKE_BREAK' | 'EXTEND_5' | 'SKIP'
+export type BreakAction = 'TAKE_BREAK' | 'EXTEND' | 'SKIP'
 
 /**
  * The action chosen by the user in the focus prompt notification (shown after a break ends).
  * 'SKIP' and 'DISMISS' both return to IDLE — dismissal (Escape/timeout) maps to 'SKIP'.
  */
-export type FocusAction = 'START_FOCUS' | 'EXTEND_5' | 'SKIP'
+export type FocusAction = 'START_FOCUS' | 'EXTEND' | 'SKIP'
 
 // ─── Webview Message Types (discriminated unions) ─────────────────────────────
 

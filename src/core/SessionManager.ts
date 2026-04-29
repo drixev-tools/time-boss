@@ -34,7 +34,7 @@ export class SessionManager extends EventEmitter {
   emit(event: 'stateChange', phase: SessionPhase): boolean
   emit(event: 'tick', remainingMs: number, phase: SessionPhase): boolean
   emit(event: 'breakPrompt', breakType: BreakType): boolean
-  emit(event: 'focusPrompt'): boolean
+  emit(event: 'focusPrompt', breakType: BreakType): boolean
   emit(event: string | symbol, ...args: unknown[]): boolean {
     return super.emit(event, ...args)
   }
@@ -161,7 +161,8 @@ export class SessionManager extends EventEmitter {
   }
 
   /**
-   * Update configuration for future sessions and persist to storage.
+   * Update the in-memory configuration for future sessions.
+   * Does NOT write to storage — callers that need persistence must call storage.saveConfig() separately.
    * Does NOT interrupt the currently running session.
    */
   updateConfig(partial: Partial<UserConfig>): void {
@@ -169,35 +170,39 @@ export class SessionManager extends EventEmitter {
     if (typeof partial.flowModeEnabled === 'boolean') {
       this.isFlowMode = partial.flowModeEnabled
     }
-    this.storage.saveConfig(this.config).catch(() => { /* fire-and-forget */ })
   }
 
   /**
-   * Toggle Flow Mode on or off and persist the updated config.
+   * Toggle Flow Mode on or off, persist the flag to VS Code settings, and emit stateChange.
    * Flow Mode suppresses break prompts so sessions loop silently.
    */
   toggleFlowMode(): void {
     this.isFlowMode = !this.isFlowMode
     this.config = { ...this.config, flowModeEnabled: this.isFlowMode }
-    this.storage.saveConfig(this.config).catch(() => { /* fire-and-forget */ })
+    // Write only the changed key to VS Code settings so the Settings UI reflects the toggle
+    this.storage.saveConfig({ flowModeEnabled: this.isFlowMode }).catch(() => { /* fire-and-forget */ })
     // Emit the display phase so UI consumers (status bar, sidebar) reflect the new flow state
     this.emit('stateChange', this.getDisplayPhase())
   }
 
   /**
-   * Delete today's sessions from storage.
-   * No-op if storage throws (errors are logged inside StorageService).
+   * Delete today's sessions from storage, then emit stateChange so the
+   * sidebar panel refreshes its stats display immediately.
    */
   resetToday(): void {
-    this.storage.resetToday().catch(() => { /* fire-and-forget */ })
+    this.storage.resetToday()
+      .then(() => { this.emit('stateChange', this.getDisplayPhase()) })
+      .catch(() => { /* errors logged inside StorageService */ })
   }
 
   /**
-   * Delete all session history from storage.
-   * No-op if storage throws (errors are logged inside StorageService).
+   * Delete all session history from storage, then emit stateChange so the
+   * sidebar panel refreshes its stats display immediately.
    */
   resetAll(): void {
-    this.storage.resetAll().catch(() => { /* fire-and-forget */ })
+    this.storage.resetAll()
+      .then(() => { this.emit('stateChange', this.getDisplayPhase()) })
+      .catch(() => { /* errors logged inside StorageService */ })
   }
 
   /** Disconnect timer listeners and dispose resources. */
@@ -227,19 +232,27 @@ export class SessionManager extends EventEmitter {
       completedType === SessionType.SHORT_BREAK ||
       completedType === SessionType.LONG_BREAK
 
+    // Flow mode suppresses prompt events only when blockEditor is NOT enabled.
+    // When blockEditor is true the user explicitly opted in to modal interruptions,
+    // so prompts are emitted even during flow mode — extension.ts will show modal dialogs.
+    const suppressForFlowMode = this.isFlowMode && !this.config.blockEditor
+
     if (isBreakSession) {
-      // Break just ended — prompt to start next focus session (suppressed in flow mode)
-      if (this.isFlowMode) {
+      // Break just ended — prompt to start next focus session
+      if (suppressForFlowMode) {
         this.setPhase(SessionPhase.IDLE)
         return
       }
       this.setPhase(SessionPhase.BREAK_PROMPT)
-      this.emit('focusPrompt')
+      // Pass the completed break type so the handler can use the correct extend duration
+      const completedBreakType =
+        completedType === SessionType.LONG_BREAK ? BreakType.LONG_BREAK : BreakType.SHORT_BREAK
+      this.emit('focusPrompt', completedBreakType)
       return
     }
 
     // Focus session (or flow) just ended
-    if (this.isFlowMode) {
+    if (suppressForFlowMode) {
       this.setPhase(SessionPhase.IDLE)
       return
     }

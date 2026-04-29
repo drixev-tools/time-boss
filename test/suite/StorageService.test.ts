@@ -1,9 +1,9 @@
 import * as assert from 'assert'
+import * as vscode from 'vscode'
 import { StorageService } from '../../src/data/StorageService'
 import { Session } from '../../src/types'
 import { SessionType } from '../../src/utils/enums'
 import { DEFAULT_CONFIG, SESSION_KEY_PREFIX } from '../../src/utils/constants'
-import type * as vscode from 'vscode'
 
 class MockMemento {
   private readonly store = new Map<string, unknown>()
@@ -91,22 +91,56 @@ suite('StorageService', () => {
     assert.deepStrictEqual(sessions, [])
   })
 
-  test('loadConfig returns DEFAULT_CONFIG when nothing is stored', () => {
+  // loadConfig reads from VS Code workspace settings (single source of truth).
+  // Values reflect whatever the user has set in their VS Code settings — not necessarily
+  // DEFAULT_CONFIG, since the user may have customized them. We verify the values match
+  // what vscode.workspace.getConfiguration('TimeBoss') reports for each field.
+  test('loadConfig returns values matching VS Code workspace settings', () => {
+    const cfg = vscode.workspace.getConfiguration('TimeBoss')
     const config = storage.loadConfig()
-    assert.strictEqual(config.focusDuration, DEFAULT_CONFIG.focusDuration)
-    assert.strictEqual(config.shortBreakDuration, DEFAULT_CONFIG.shortBreakDuration)
-    assert.strictEqual(config.longBreakDuration, DEFAULT_CONFIG.longBreakDuration)
-    assert.strictEqual(config.sessionsBeforeLongBreak, DEFAULT_CONFIG.sessionsBeforeLongBreak)
-    assert.strictEqual(config.autoStartBreaks, DEFAULT_CONFIG.autoStartBreaks)
-    assert.strictEqual(config.showInStatusBar, DEFAULT_CONFIG.showInStatusBar)
+    assert.strictEqual(config.focusDuration, cfg.get<number>('focusDuration', DEFAULT_CONFIG.focusDuration))
+    assert.strictEqual(config.shortBreakDuration, cfg.get<number>('shortBreakDuration', DEFAULT_CONFIG.shortBreakDuration))
+    assert.strictEqual(config.longBreakDuration, cfg.get<number>('longBreakDuration', DEFAULT_CONFIG.longBreakDuration))
+    assert.strictEqual(config.sessionsBeforeLongBreak, cfg.get<number>('sessionsBeforeLongBreak', DEFAULT_CONFIG.sessionsBeforeLongBreak))
+    assert.strictEqual(config.activityDetectionEnabled, cfg.get<boolean>('activityDetectionEnabled', DEFAULT_CONFIG.activityDetectionEnabled))
+    assert.strictEqual(config.autoStartBreaks, cfg.get<boolean>('autoStartBreaks', DEFAULT_CONFIG.autoStartBreaks))
+    assert.strictEqual(config.showInStatusBar, cfg.get<boolean>('showInStatusBar', DEFAULT_CONFIG.showInStatusBar))
   })
 
-  test('loadConfig merges partial stored config with defaults', async () => {
-    await storage.saveConfig({ ...DEFAULT_CONFIG, focusDuration: 45 })
+  test('loadConfig returns a complete UserConfig with all required fields', () => {
     const config = storage.loadConfig()
-    assert.strictEqual(config.focusDuration, 45)
-    assert.strictEqual(config.shortBreakDuration, DEFAULT_CONFIG.shortBreakDuration)
-    assert.strictEqual(config.longBreakDuration, DEFAULT_CONFIG.longBreakDuration)
+    assert.ok(typeof config.focusDuration === 'number')
+    assert.ok(typeof config.shortBreakDuration === 'number')
+    assert.ok(typeof config.longBreakDuration === 'number')
+    assert.ok(typeof config.sessionsBeforeLongBreak === 'number')
+    assert.ok(typeof config.idleThreshold === 'number')
+    assert.ok(typeof config.activityDetectionEnabled === 'boolean')
+    assert.ok(typeof config.autoStartBreaks === 'boolean')
+    assert.ok(typeof config.autoStartFocus === 'boolean')
+    assert.ok(typeof config.flowModeEnabled === 'boolean')
+    assert.ok(typeof config.showInStatusBar === 'boolean')
+    assert.ok(typeof config.blockEditor === 'boolean')
+  })
+
+  // saveConfig writes individual keys to VS Code workspace settings.
+  // This test verifies that writeBack → loadConfig round-trips correctly.
+  // It restores the original value after testing to avoid polluting the user's settings.
+  test('saveConfig + loadConfig round-trips a changed field via VS Code settings', async () => {
+    const originalValue = vscode.workspace
+      .getConfiguration('TimeBoss')
+      .get<number>('focusDuration', DEFAULT_CONFIG.focusDuration)
+
+    try {
+      await storage.saveConfig({ focusDuration: 45 })
+      const config = storage.loadConfig()
+      assert.strictEqual(config.focusDuration, 45, 'loadConfig should reflect the updated VS Code setting')
+      assert.strictEqual(config.shortBreakDuration, DEFAULT_CONFIG.shortBreakDuration, 'untouched fields keep defaults')
+    } finally {
+      // Restore original value so user settings are not permanently changed
+      await vscode.workspace
+        .getConfiguration('TimeBoss')
+        .update('focusDuration', originalValue, vscode.ConfigurationTarget.Global)
+    }
   })
 
   test('session at 11:55 PM is stored under local date, not UTC next day', async () => {
