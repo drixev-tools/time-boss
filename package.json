@@ -2,7 +2,7 @@
   "name": "time-boss",
   "displayName": "Time Boss",
   "description": "A focus timer that lives inside VS Code. It helps you work in focused blocks of time, take intentional breaks, and actually see how much you got done.",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "publisher": "drixev",
   "license": "LICENSE.md",
   "icon": "src/images/icon.png",

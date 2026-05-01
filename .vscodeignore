@@ -22,3 +22,5 @@ out/**/*.js.map
 # Misc
 .gitignore
 package-lock.json
+.vscode-test/**
+*.tsbuildinfo
