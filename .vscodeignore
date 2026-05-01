@@ -1,0 +1,24 @@
+# Source & tests — only compiled output (out/) ships
+src/**
+!src/images/**
+test/**
+out/test/**
+tsconfig.json
+
+# Dev tooling & config
+.vscode/**
+.github/**
+.claude/**
+.specs/**
+agent_docs/**
+*.vsix
+
+# Node deps (devDependencies don't ship, but node_modules itself is excluded entirely)
+node_modules/**
+
+# Maps & raw output noise
+out/**/*.js.map
+
+# Misc
+.gitignore
+package-lock.json

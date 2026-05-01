@@ -67,6 +67,9 @@ export class StorageService implements vscode.Disposable {
         flowModeEnabled:         cfg.get<boolean>('flowModeEnabled',        DEFAULT_CONFIG.flowModeEnabled),
         showInStatusBar:         cfg.get<boolean>('showInStatusBar',        DEFAULT_CONFIG.showInStatusBar),
         blockEditor:             cfg.get<boolean>('blockEditor',            DEFAULT_CONFIG.blockEditor),
+        salaryCalculatorEnabled: cfg.get<boolean>('salaryCalculatorEnabled', DEFAULT_CONFIG.salaryCalculatorEnabled),
+        hourlyRate:              cfg.get<number>('hourlyRate',              DEFAULT_CONFIG.hourlyRate),
+        currencySymbol:          cfg.get<string>('currencySymbol',          DEFAULT_CONFIG.currencySymbol),
       }
     } catch (err) {
       logError('[TimeBoss] loadConfig error, using defaults:', err)

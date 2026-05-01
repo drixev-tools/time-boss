@@ -2,6 +2,7 @@ import * as vscode from 'vscode'
 import { SessionManager } from '../core/SessionManager'
 import { SidebarPanel } from '../ui/SidebarPanel'
 import { SessionPhase } from '../utils/enums'
+import { logError } from '../utils/log'
 import {
   COMMAND_START,
   COMMAND_PAUSE,
@@ -11,10 +12,11 @@ import {
   COMMAND_TOGGLE_FLOW_MODE,
   COMMAND_RESET_TODAY,
   COMMAND_RESET_ALL,
+  COMMAND_TOGGLE_SALARY_CALCULATOR,
 } from '../utils/constants'
 
 /**
- * Registers all 8 TimeBoss commands with the VS Code extension host.
+ * Registers all TimeBoss commands with the VS Code extension host.
  * Every command is a thin wrapper that delegates to SessionManager or SidebarPanel.
  * Invalid-state calls are silently ignored by the respective methods.
  *
@@ -76,6 +78,20 @@ export function registerCommands(
       )
       if (choice === 'Reset All') {
         sessionManager.resetAll()
+      }
+    }),
+
+    vscode.commands.registerCommand(COMMAND_TOGGLE_SALARY_CALCULATOR, async () => {
+      const currentEnabled = sessionManager.getConfig().salaryCalculatorEnabled
+      const newEnabled = !currentEnabled
+      try {
+        await vscode.workspace
+          .getConfiguration('TimeBoss')
+          .update('salaryCalculatorEnabled', newEnabled, vscode.ConfigurationTarget.Global)
+        const label = newEnabled ? 'enabled' : 'disabled'
+        vscode.window.showInformationMessage(`TimeBoss: Salary Calculator ${label}`)
+      } catch (err) {
+        logError('[TimeBoss] toggleSalaryCalculator error:', err)
       }
     }),
   )

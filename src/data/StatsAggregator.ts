@@ -68,6 +68,23 @@ export function formatDuration(ms: number): string {
   return `${seconds}s`
 }
 
+/**
+ * Compute earnings from focus time and an hourly rate.
+ * Returns the result rounded to two decimal places.
+ * Returns 0 if either argument is zero or negative.
+ *
+ * @param focusMs - Total focus time in milliseconds.
+ * @param hourlyRate - The user's hourly rate (must be > 0).
+ * @returns Earnings rounded to two decimal places.
+ */
+export function computeEarnings(focusMs: number, hourlyRate: number): number {
+  if (focusMs <= 0 || hourlyRate <= 0) {
+    return 0
+  }
+  const earnings = (focusMs / 3_600_000) * hourlyRate
+  return Math.round(earnings * 100) / 100
+}
+
 /** Return today's local date as "YYYY-MM-DD". Never uses UTC. */
 export function getTodayDateString(): string {
   const now = new Date()

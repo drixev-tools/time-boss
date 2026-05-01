@@ -71,6 +71,12 @@ export interface UserConfig {
   showInStatusBar: boolean
   /** Whether to block the editor with a modal dialog when a break prompt fires. Default: false. */
   blockEditor: boolean
+  /** Whether the salary calculator feature is enabled. Default: false. */
+  salaryCalculatorEnabled: boolean
+  /** User's hourly rate for earnings calculation (≥ 0). Default: 0. */
+  hourlyRate: number
+  /** Currency symbol displayed alongside earnings. Default: "$". */
+  currencySymbol: string
 }
 
 // ─── Notification Action Types ────────────────────────────────────────────────
@@ -116,6 +122,18 @@ export interface StateUpdatePayload {
   phase: SessionPhase
   /** Milliseconds remaining in the current session. */
   remainingMs: number
+  /**
+   * Milliseconds elapsed in the current session (durationTarget − remainingMs).
+   * Used as the per-session elapsed contribution in Flow Mode display.
+   */
+  elapsedMs: number
+  /**
+   * Total accumulated elapsed time (ms) across all completed flow mode sessions since
+   * flow mode was last activated. Combined with `elapsedMs` in the webview to produce
+   * the continuously-incrementing cross-cycle counter shown in Flow Mode.
+   * Always 0 when Flow Mode is inactive.
+   */
+  flowTotalElapsedMs: number
   /** Progress ratio from 0.0 (start) to 1.0 (complete). */
   progressRatio: number
   /** Index of the current focus session (0-based) within the cycle. */
@@ -130,4 +148,9 @@ export interface StateUpdatePayload {
   weekStats: DayStats[]
   /** Current user configuration. */
   config: UserConfig
+  /**
+   * Total accumulated focus milliseconds for all sessions in the current calendar month.
+   * Used by the salary calculator to compute monthly earnings.
+   */
+  monthlyFocusMs: number
 }

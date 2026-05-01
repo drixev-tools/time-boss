@@ -16,7 +16,6 @@ export class TimeBossStatusBar implements vscode.Disposable {
   private readonly item: vscode.StatusBarItem
   private readonly disposables: vscode.Disposable[] = []
 
-  // Store bound handler references so they can be removed in dispose()
   private readonly onTickBound: (remainingMs: number, phase: SessionPhase) => void
   private readonly onChangeBound: (phase: SessionPhase) => void
 
@@ -35,7 +34,6 @@ export class TimeBossStatusBar implements vscode.Disposable {
     sm.on('tick', this.onTickBound)
     sm.on('stateChange', this.onChangeBound)
 
-    // Push a disposable that removes the EventEmitter listeners and the VS Code item
     this.disposables.push({
       dispose: () => {
         sm.off('tick', this.onTickBound)
@@ -44,7 +42,6 @@ export class TimeBossStatusBar implements vscode.Disposable {
       }
     })
 
-    // Render the initial idle state, then apply visibility from settings
     this.render(SessionPhase.IDLE, null)
     this.applyVisibility()
   }

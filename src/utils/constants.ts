@@ -12,7 +12,10 @@ export const DEFAULT_CONFIG: UserConfig = {
   autoStartFocus: false,
   flowModeEnabled: false,
   showInStatusBar: true,
-  blockEditor: false
+  blockEditor: false,
+  salaryCalculatorEnabled: false,
+  hourlyRate: 0,
+  currencySymbol: '$',
 }
 
 /** globalState key prefix for session storage. */
@@ -39,3 +42,4 @@ export const COMMAND_OPEN_PANEL = 'TimeBoss.openPanel'
 export const COMMAND_TOGGLE_FLOW_MODE = 'TimeBoss.toggleFlowMode'
 export const COMMAND_RESET_TODAY = 'TimeBoss.resetToday'
 export const COMMAND_RESET_ALL = 'TimeBoss.resetAll'
+export const COMMAND_TOGGLE_SALARY_CALCULATOR = 'TimeBoss.toggleSalaryCalculator'

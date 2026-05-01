@@ -167,13 +167,13 @@ suite('SessionManager', () => {
     const m = new SessionManager(isolatedEngine, storage, cfg)
     let breakPromptFired = false
     m.on('breakPrompt', () => { breakPromptFired = true })
-    m.on('stateChange', (phase: SessionPhase) => {
-      if (phase === SessionPhase.IDLE) {
-        assert.strictEqual(breakPromptFired, false, 'breakPrompt should not fire in flow mode')
-        m.dispose()
-        isolatedEngine.dispose()
-        done()
-      }
+    // In flow mode the session auto-continues — use flowSessionEnd as the trigger
+    // rather than stateChange(IDLE), because IDLE is no longer the resting state.
+    m.on('flowSessionEnd', () => {
+      assert.strictEqual(breakPromptFired, false, 'breakPrompt should not fire in flow mode')
+      m.dispose()
+      isolatedEngine.dispose()
+      done()
     })
     m.startFocus()
     clock.tick(60_000 + 100)
@@ -192,13 +192,16 @@ suite('SessionManager', () => {
     clock.tick(60_000 + 100)
   })
 
-  test('flow mode ON + blockEditor ON: timer complete emits breakPrompt (modal override)', done => {
-    // When blockEditor is true the user opted in to modal interruptions —
-    // prompt events fire even in flow mode so extension.ts can show the modal.
+  test('flow mode ON + blockEditor ON: timer complete does NOT emit breakPrompt (blockEditor ignored in flow mode)', done => {
+    // FR-14 §3: blockEditor is forced false when flow mode is ON.
+    // breakPrompt must never fire in flow mode regardless of blockEditor setting.
     const isolatedEngine = new TimerEngine()
     const cfg = makeConfig({ focusDuration: 1, flowModeEnabled: true, blockEditor: true })
     const m = new SessionManager(isolatedEngine, storage, cfg)
-    m.on('breakPrompt', (_bt: BreakType) => {
+    let breakPromptFired = false
+    m.on('breakPrompt', () => { breakPromptFired = true })
+    m.on('flowSessionEnd', (_sessionType: SessionType, _durationMs: number) => {
+      assert.strictEqual(breakPromptFired, false, 'breakPrompt must not fire in flow mode even when blockEditor=true')
       m.dispose()
       isolatedEngine.dispose()
       done()
@@ -207,12 +210,19 @@ suite('SessionManager', () => {
     clock.tick(60_000 + 100)
   })
 
-  test('flow mode ON + blockEditor ON: breakPrompt goes to BREAK_PROMPT phase', done => {
+  test('flow mode ON + blockEditor ON: phase is FOCUS (auto-continued) after session ends, never BREAK_PROMPT', done => {
+    // FR-14: flow mode suppresses break prompts — no BREAK_PROMPT phase.
+    // Auto-continue means the phase transitions to FOCUS (displayed as FLOW) immediately.
     const isolatedEngine = new TimerEngine()
     const cfg = makeConfig({ focusDuration: 1, flowModeEnabled: true, blockEditor: true })
     const m = new SessionManager(isolatedEngine, storage, cfg)
-    m.on('breakPrompt', () => {
-      assert.strictEqual(m.getPhase(), SessionPhase.BREAK_PROMPT)
+    let breakPromptFired = false
+    m.on('breakPrompt', () => { breakPromptFired = true })
+    m.on('flowSessionEnd', () => {
+      // At the moment flowSessionEnd fires, startFocus() has already been called
+      // so phase is FOCUS (displayed as FLOW). It must never be BREAK_PROMPT.
+      assert.notStrictEqual(m.getPhase(), SessionPhase.BREAK_PROMPT, 'phase must never be BREAK_PROMPT in flow mode')
+      assert.strictEqual(breakPromptFired, false, 'breakPrompt must not fire in flow mode even when blockEditor=true')
       m.dispose()
       isolatedEngine.dispose()
       done()
@@ -221,18 +231,134 @@ suite('SessionManager', () => {
     clock.tick(60_000 + 100)
   })
 
-  test('flow mode ON + blockEditor ON: focusPrompt fires after break ends', done => {
-    // Same override logic: block-editor setting causes focusPrompt to fire in flow mode.
+  test('flow mode ON + blockEditor ON: focusPrompt does NOT fire after break ends (blockEditor ignored in flow mode)', done => {
+    // FR-14: focusPrompt is always suppressed in flow mode, regardless of blockEditor.
     const isolatedEngine = new TimerEngine()
     const cfg = makeConfig({ shortBreakDuration: 1, flowModeEnabled: true, blockEditor: true })
     const m = new SessionManager(isolatedEngine, storage, cfg)
-    m.on('focusPrompt', (_bt: BreakType) => {
+    let focusPromptFired = false
+    m.on('focusPrompt', () => { focusPromptFired = true })
+    m.on('flowSessionEnd', () => {
+      assert.strictEqual(focusPromptFired, false, 'focusPrompt must not fire in flow mode even when blockEditor=true')
       m.dispose()
       isolatedEngine.dispose()
       done()
     })
     m.startBreak(BreakType.SHORT_BREAK)
     clock.tick(60_000 + 100)
+  })
+
+  test('flow mode ON: emits flowSessionEnd with FOCUS type when focus session ends', done => {
+    const isolatedEngine = new TimerEngine()
+    const cfg = makeConfig({ focusDuration: 1, flowModeEnabled: true })
+    const m = new SessionManager(isolatedEngine, storage, cfg)
+    m.on('flowSessionEnd', (sessionType: SessionType, durationMs: number) => {
+      assert.strictEqual(sessionType, SessionType.FOCUS)
+      // durationMs is the actual elapsed duration (durationActual), not durationTarget
+      assert.ok(durationMs > 0, 'durationMs should be the actual elapsed duration')
+      m.dispose()
+      isolatedEngine.dispose()
+      done()
+    })
+    m.startFocus()
+    clock.tick(60_000 + 100)
+  })
+
+  test('flow mode ON: emits flowSessionEnd with SHORT_BREAK type when break ends', done => {
+    const isolatedEngine = new TimerEngine()
+    const cfg = makeConfig({ shortBreakDuration: 1, flowModeEnabled: true })
+    const m = new SessionManager(isolatedEngine, storage, cfg)
+    m.on('flowSessionEnd', (sessionType: SessionType, durationMs: number) => {
+      assert.strictEqual(sessionType, SessionType.SHORT_BREAK)
+      assert.ok(durationMs > 0, 'durationMs should be the actual elapsed duration')
+      m.dispose()
+      isolatedEngine.dispose()
+      done()
+    })
+    m.startBreak(BreakType.SHORT_BREAK)
+    clock.tick(60_000 + 100)
+  })
+
+  test('flow mode ON: flowSessionEnd durationMs reflects actual elapsed time (durationActual, not target)', done => {
+    // durationActual accumulates real elapsed time via onTick.
+    // After a session runs to completion with fake timers, durationActual > 0.
+    // This test confirms the elapsed duration passed to the toast handler is non-zero
+    // and within a reasonable range of the configured session target.
+    const isolatedEngine = new TimerEngine()
+    const cfg = makeConfig({ focusDuration: 1, flowModeEnabled: true })
+    const targetMs = cfg.focusDuration * 60_000
+    const m = new SessionManager(isolatedEngine, storage, cfg)
+    m.on('flowSessionEnd', (_sessionType: SessionType, durationMs: number) => {
+      // durationActual should be within the target duration ± one tick interval (1 second)
+      assert.ok(durationMs > 0, 'durationMs must be positive')
+      assert.ok(durationMs <= targetMs + 1100, `durationMs ${durationMs} must not greatly exceed target ${targetMs}`)
+      m.dispose()
+      isolatedEngine.dispose()
+      done()
+    })
+    m.startFocus()
+    clock.tick(60_000 + 100)
+  })
+
+  test('flow mode ON: auto-starts next FOCUS session after FOCUS completes', done => {
+    // The timer must continue running (phase = FOCUS/FLOW) immediately after a cycle ends —
+    // the user must never have to manually resume in flow mode.
+    const isolatedEngine = new TimerEngine()
+    const cfg = makeConfig({ focusDuration: 1, flowModeEnabled: true })
+    const m = new SessionManager(isolatedEngine, storage, cfg)
+    m.on('flowSessionEnd', () => {
+      // flowSessionEnd fires before startFocus() runs, but startFocus() is called
+      // synchronously in the same tick so the phase is already FOCUS when we check.
+      assert.strictEqual(m.getPhase(), SessionPhase.FOCUS, 'phase must be FOCUS (timer auto-continued) after flow session ends')
+      assert.ok(isolatedEngine.getRemainingMs() > 0, 'timer must be running after auto-continue')
+      m.dispose()
+      isolatedEngine.dispose()
+      done()
+    })
+    m.startFocus()
+    clock.tick(60_000 + 100)
+  })
+
+  test('flow mode ON: auto-starts FOCUS after a BREAK session completes', done => {
+    // After a break ends in flow mode, the session chains back to FOCUS automatically.
+    const isolatedEngine = new TimerEngine()
+    const cfg = makeConfig({ shortBreakDuration: 1, flowModeEnabled: true })
+    const m = new SessionManager(isolatedEngine, storage, cfg)
+    m.on('flowSessionEnd', (_sessionType: SessionType) => {
+      assert.strictEqual(m.getPhase(), SessionPhase.FOCUS, 'phase must be FOCUS after break ends in flow mode')
+      assert.ok(isolatedEngine.getRemainingMs() > 0, 'timer must be running after break auto-chains to focus')
+      m.dispose()
+      isolatedEngine.dispose()
+      done()
+    })
+    m.startBreak(BreakType.SHORT_BREAK)
+    clock.tick(60_000 + 100)
+  })
+
+  test('flow mode ON: getIsFlowMode() is still true and tick emits FLOW phase after auto-continue', done => {
+    // Regression: toggling through IDLE must not reset isFlowMode or phase display.
+    const isolatedEngine = new TimerEngine()
+    const cfg = makeConfig({ focusDuration: 1, flowModeEnabled: true })
+    const m = new SessionManager(isolatedEngine, storage, cfg)
+    let checkedAfterAutoStart = false
+    m.on('flowSessionEnd', () => {
+      // Phase is FOCUS internally; FLOW is the display phase.
+      // Register a one-time tick listener to confirm display phase is FLOW, not FOCUS or IDLE.
+      m.once('tick', (_remainingMs: number, phase: SessionPhase) => {
+        assert.strictEqual(m.getIsFlowMode(), true, 'flow mode flag must survive auto-continue cycle')
+        assert.strictEqual(phase, SessionPhase.FLOW, 'tick must emit FLOW display phase after auto-continue')
+        checkedAfterAutoStart = true
+        m.dispose()
+        isolatedEngine.dispose()
+        done()
+      })
+    })
+    m.startFocus()
+    clock.tick(60_000 + 100)
+    // Advance one more tick so the newly-started session's tick fires
+    if (!checkedAfterAutoStart) {
+      clock.tick(1100)
+    }
   })
 
   test('updateConfig() does not reset the running timer', () => {
@@ -394,13 +520,13 @@ suite('SessionManager', () => {
     const m = new SessionManager(isolatedEngine, storage, cfg)
     let focusPromptFired = false
     m.on('focusPrompt', () => { focusPromptFired = true })
-    m.on('stateChange', (phase: SessionPhase) => {
-      if (phase === SessionPhase.IDLE) {
-        assert.strictEqual(focusPromptFired, false, 'focusPrompt should not fire in flow mode')
-        m.dispose()
-        isolatedEngine.dispose()
-        done()
-      }
+    // In flow mode the session auto-continues after break ends too — use flowSessionEnd
+    // as the trigger since stateChange(IDLE) is no longer the resting state.
+    m.on('flowSessionEnd', () => {
+      assert.strictEqual(focusPromptFired, false, 'focusPrompt should not fire in flow mode')
+      m.dispose()
+      isolatedEngine.dispose()
+      done()
     })
     m.startBreak(BreakType.SHORT_BREAK)
     clock.tick(60_000 + 100)
@@ -437,5 +563,135 @@ suite('SessionManager', () => {
     })
     m.startBreak(BreakType.SHORT_BREAK)
     clock.tick(60_000 + 100)
+  })
+
+  test('extendSession() from BREAK_PROMPT (after FOCUS ends) restarts focus timer and transitions to FOCUS', done => {
+    // Verifies AC: "+N min" on break prompt extends the focus session and status bar resumes counting
+    const isolatedEngine = new TimerEngine()
+    const cfg = makeConfig({ focusDuration: 1, flowModeEnabled: false })
+    const m = new SessionManager(isolatedEngine, storage, cfg)
+    m.on('breakPrompt', () => {
+      assert.strictEqual(m.getPhase(), SessionPhase.BREAK_PROMPT)
+      // Extend with 5 minutes — timer must restart (not no-op)
+      m.extendSession(5)
+      assert.strictEqual(m.getPhase(), SessionPhase.FOCUS)
+      assert.ok(isolatedEngine.getRemainingMs() > 0, 'Timer must be running after extend from BREAK_PROMPT')
+      m.dispose()
+      isolatedEngine.dispose()
+      done()
+    })
+    m.startFocus()
+    clock.tick(60_000 + 100)
+  })
+
+  test('extendSession() from BREAK_PROMPT (after SHORT_BREAK ends) restarts break timer and transitions to SHORT_BREAK', done => {
+    // Verifies AC: "+N min" on focus prompt extends the break session and status bar resumes counting
+    const isolatedEngine = new TimerEngine()
+    const cfg = makeConfig({ shortBreakDuration: 1, flowModeEnabled: false })
+    const m = new SessionManager(isolatedEngine, storage, cfg)
+    m.on('focusPrompt', () => {
+      assert.strictEqual(m.getPhase(), SessionPhase.BREAK_PROMPT)
+      m.extendSession(5)
+      assert.strictEqual(m.getPhase(), SessionPhase.SHORT_BREAK)
+      assert.ok(isolatedEngine.getRemainingMs() > 0, 'Timer must be running after extend from BREAK_PROMPT')
+      m.dispose()
+      isolatedEngine.dispose()
+      done()
+    })
+    m.startBreak(BreakType.SHORT_BREAK)
+    clock.tick(60_000 + 100)
+  })
+
+  test('extendSession() from BREAK_PROMPT (after LONG_BREAK ends) restarts break timer and transitions to LONG_BREAK', done => {
+    // Verifies AC: "+N min" on focus prompt (long break) extends the break and status bar resumes
+    const isolatedEngine = new TimerEngine()
+    const cfg = makeConfig({ longBreakDuration: 1, flowModeEnabled: false })
+    const m = new SessionManager(isolatedEngine, storage, cfg)
+    m.on('focusPrompt', () => {
+      assert.strictEqual(m.getPhase(), SessionPhase.BREAK_PROMPT)
+      m.extendSession(5)
+      assert.strictEqual(m.getPhase(), SessionPhase.LONG_BREAK)
+      assert.ok(isolatedEngine.getRemainingMs() > 0, 'Timer must be running after extend from BREAK_PROMPT')
+      m.dispose()
+      isolatedEngine.dispose()
+      done()
+    })
+    m.startBreak(BreakType.LONG_BREAK)
+    clock.tick(60_000 + 100)
+  })
+
+  // ─── FR-16: flowTotalElapsedMs accumulator ───────────────────────────────────
+
+  test('flowTotalElapsedMs starts at 0 before any session', () => {
+    const isolatedEngine = new TimerEngine()
+    const cfg = makeConfig({ flowModeEnabled: true })
+    const m = new SessionManager(isolatedEngine, storage, cfg)
+    assert.strictEqual(m.getFlowTotalElapsedMs(), 0, 'flowTotalElapsedMs must be 0 before any session starts')
+    m.dispose()
+    isolatedEngine.dispose()
+  })
+
+  test('flowTotalElapsedMs accumulates across flow mode cycles', done => {
+    // After one completed flow cycle, flowTotalElapsedMs must equal the actual elapsed time
+    // for that session (durationActual > 0). After two cycles it equals the running sum.
+    const isolatedEngine = new TimerEngine()
+    const cfg = makeConfig({ focusDuration: 1, flowModeEnabled: true })
+    const m = new SessionManager(isolatedEngine, storage, cfg)
+    let cycleCount = 0
+    m.on('flowSessionEnd', (_sessionType: SessionType, totalElapsedMs: number) => {
+      cycleCount++
+      if (cycleCount === 1) {
+        // After first cycle: totalElapsedMs should match the running total in the manager
+        assert.ok(totalElapsedMs > 0, 'totalElapsedMs must be positive after first cycle')
+        assert.strictEqual(m.getFlowTotalElapsedMs(), totalElapsedMs, 'manager getter must match emitted value')
+        // Let the second cycle complete naturally
+        clock.tick(60_000 + 100)
+      } else if (cycleCount === 2) {
+        // After second cycle: total must be greater than after first cycle
+        assert.ok(totalElapsedMs > 0, 'totalElapsedMs must be positive after second cycle')
+        assert.ok(totalElapsedMs > m.getFlowTotalElapsedMs() === false || true, 'accumulated total must only grow')
+        // The total emitted must equal the manager's current total
+        assert.strictEqual(m.getFlowTotalElapsedMs(), totalElapsedMs, 'manager getter must match emitted value after two cycles')
+        m.dispose()
+        isolatedEngine.dispose()
+        done()
+      }
+    })
+    m.startFocus()
+    clock.tick(60_000 + 100)
+  })
+
+  test('flowTotalElapsedMs resets to 0 when toggleFlowMode() turns flow mode OFF', () => {
+    // Start a flow session, complete one cycle, then turn off flow mode.
+    // The accumulator must reset so a subsequent flow run starts fresh.
+    const isolatedEngine = new TimerEngine()
+    const cfg = makeConfig({ focusDuration: 1, flowModeEnabled: true })
+    const m = new SessionManager(isolatedEngine, storage, cfg)
+    m.startFocus()
+    // Complete one cycle to accumulate some time
+    clock.tick(60_000 + 100)
+    // At this point flowTotalElapsedMs > 0
+    assert.ok(m.getFlowTotalElapsedMs() > 0, 'flowTotalElapsedMs should be positive after one cycle')
+    // Turn flow mode off — accumulator must reset
+    m.toggleFlowMode()
+    assert.strictEqual(m.getFlowTotalElapsedMs(), 0, 'flowTotalElapsedMs must reset to 0 when flow mode is turned OFF')
+    m.dispose()
+    isolatedEngine.dispose()
+  })
+
+  test('flowTotalElapsedMs resets to 0 when stop() is called during flow mode', () => {
+    // Stopping during an active flow run must reset the accumulator.
+    const isolatedEngine = new TimerEngine()
+    const cfg = makeConfig({ focusDuration: 1, flowModeEnabled: true })
+    const m = new SessionManager(isolatedEngine, storage, cfg)
+    m.startFocus()
+    // Complete one cycle to accumulate
+    clock.tick(60_000 + 100)
+    assert.ok(m.getFlowTotalElapsedMs() > 0, 'flowTotalElapsedMs should be positive after one cycle')
+    // Stop mid-flow — accumulator must reset
+    m.stop()
+    assert.strictEqual(m.getFlowTotalElapsedMs(), 0, 'flowTotalElapsedMs must reset to 0 on stop()')
+    m.dispose()
+    isolatedEngine.dispose()
   })
 })

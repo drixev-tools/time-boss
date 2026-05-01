@@ -1,10 +1,10 @@
 {
   "name": "time-boss",
   "displayName": "Time Boss",
-  "description": "Flexible Pomodoro focus timer for developers",
-  "version": "0.2.0",
+  "description": "A focus timer that lives inside VS Code. It helps you work in focused blocks of time, take intentional breaks, and actually see how much you got done.",
+  "version": "0.3.0",
   "publisher": "drixev",
-  "license": "SEE LICENSE IN LICENSE.md",
+  "license": "LICENSE.md",
   "icon": "src/images/icon.png",
   "engines": {
     "vscode": "^1.85.0"
@@ -61,6 +61,11 @@
         "command": "TimeBoss.resetAll",
         "title": "TimeBoss: Reset All Stats",
         "icon": "$(trash)"
+      },
+      {
+        "command": "TimeBoss.toggleSalaryCalculator",
+        "title": "TimeBoss: Toggle Salary Calculator",
+        "icon": "$(symbol-numeric)"
       }
     ],
     "viewsContainers": {
@@ -89,7 +94,7 @@
         "TimeBoss.focusDuration": {
           "type": "number",
           "default": 25,
-          "minimum": 5,
+          "minimum": 1,
           "maximum": 120,
           "description": "Focus session duration in minutes"
         },
@@ -150,6 +155,23 @@
           "type": "boolean",
           "default": false,
           "description": "Block the editor with a modal dialog when a break prompt fires, until the user takes action"
+        },
+        "TimeBoss.salaryCalculatorEnabled": {
+          "type": "boolean",
+          "default": false,
+          "description": "Show an earnings card in the panel based on focus time and hourly rate"
+        },
+        "TimeBoss.hourlyRate": {
+          "type": "number",
+          "default": 0,
+          "minimum": 0,
+          "description": "Your hourly rate used to calculate earnings from focus time"
+        },
+        "TimeBoss.currencySymbol": {
+          "type": "string",
+          "default": "$",
+          "maxLength": 5,
+          "description": "Currency symbol displayed alongside earnings (e.g. $, €, £)"
         }
       }
     }

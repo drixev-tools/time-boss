@@ -52,6 +52,17 @@ const toggleAutoBreaksEl         = document.getElementById('toggleAutoBreaks')
 const toggleAutoFocusEl          = document.getElementById('toggleAutoFocus')
 const toggleActivityDetectionEl  = document.getElementById('toggleActivityDetection')
 const toggleBlockEditorEl        = document.getElementById('toggleBlockEditor')
+const toggleSalaryCalculatorEl   = document.getElementById('toggleSalaryCalculator')
+
+// Earnings
+const earningsSectionEl  = document.getElementById('earningsSection')
+const earningsTodayEl    = document.getElementById('earningsToday')
+const earningsMonthEl    = document.getElementById('earningsMonth')
+
+// Salary settings
+const salarySettingsEl      = document.getElementById('salarySettings')
+const inputHourlyRateEl     = document.getElementById('inputHourlyRate')
+const inputCurrencySymbolEl = document.getElementById('inputCurrencySymbol')
 
 // ─── Local state ─────────────────────────────────────────────────────────────
 /** @type {string} Current session phase — matches SessionPhase enum values */
@@ -82,25 +93,27 @@ function renderState(state) {
 
   updateRing(state.progressRatio)
   updateRingColor(state.phase)
-  updateTimerText(state.remainingMs)
+  updateTimerText(state.remainingMs, state.elapsedMs, state.flowTotalElapsedMs || 0, state.isFlowMode)
   updatePhaseText(state.phase)
   updateSessionDots(state.sessionIndex, state.totalSessions)
   updateModeChips(state.phase, state.isFlowMode)
   updateControls(state.phase)
   updateStats(state.todayStats)
   if (state.config) {
-    renderConfig(state.config)
+    renderConfig(state.config, state.isFlowMode)
   }
   if (state.weekStats) {
     renderWeekChart(state.weekStats)
   }
+  renderEarnings(state)
 }
 
 /**
  * Update only config-related settings controls.
  * @param {object} config
+ * @param {boolean} [isFlowMode]
  */
-function renderConfig(config) {
+function renderConfig(config, isFlowMode) {
   if (!config) return
   if (focusValueEl)     focusValueEl.textContent     = String(config.focusDuration)
   if (shortBreakValueEl) shortBreakValueEl.textContent = String(config.shortBreakDuration)
@@ -109,7 +122,22 @@ function renderConfig(config) {
   setToggle(toggleAutoBreaksEl,        config.autoStartBreaks)
   setToggle(toggleAutoFocusEl,         config.autoStartFocus)
   setToggle(toggleActivityDetectionEl, config.activityDetectionEnabled)
-  setToggle(toggleBlockEditorEl,       config.blockEditor)
+  // blockEditor is forced false (and its toggle disabled) while Flow Mode is ON (FR-14 §3).
+  // When flow mode is ON the setting has no effect, so we show it as off and read-only.
+  const flowActive = isFlowMode || false
+  setToggle(toggleBlockEditorEl, flowActive ? false : config.blockEditor)
+  setToggleDisabled(toggleBlockEditorEl, flowActive)
+
+  setToggle(toggleSalaryCalculatorEl, config.salaryCalculatorEnabled || false)
+  if (salarySettingsEl) {
+    salarySettingsEl.hidden = !config.salaryCalculatorEnabled
+  }
+  if (inputHourlyRateEl && config.hourlyRate !== undefined) {
+    inputHourlyRateEl.value = String(config.hourlyRate)
+  }
+  if (inputCurrencySymbolEl && config.currencySymbol !== undefined) {
+    inputCurrencySymbolEl.value = String(config.currencySymbol)
+  }
 }
 
 // ─── Ring ────────────────────────────────────────────────────────────────────
@@ -145,15 +173,26 @@ function updateRingColor(phase) {
 // ─── Timer text ──────────────────────────────────────────────────────────────
 
 /**
+ * Update the timer display.
+ * In Flow Mode the counter increments, showing the total accumulated time across all cycles
+ * (flowTotalElapsedMs from past cycles + elapsedMs from the current live session).
+ * Otherwise it counts down (remaining).
  * @param {number} remainingMs
+ * @param {number} elapsedMs — elapsed time in the current session only
+ * @param {number} flowTotalElapsedMs — total from all previously completed flow cycles (0 when not in flow mode)
+ * @param {boolean} isFlowMode
  */
-function updateTimerText(remainingMs) {
+function updateTimerText(remainingMs, elapsedMs, flowTotalElapsedMs, isFlowMode) {
   if (!timerTextEl) return
-  timerTextEl.textContent = formatMs(remainingMs)
+  if (isFlowMode) {
+    timerTextEl.textContent = formatElapsedMs(flowTotalElapsedMs + elapsedMs)
+  } else {
+    timerTextEl.textContent = formatMs(remainingMs)
+  }
 }
 
 /**
- * Format milliseconds as MM:SS.
+ * Format milliseconds as MM:SS countdown (rounds up to avoid showing 00:00 prematurely).
  * @param {number} ms
  * @returns {string}
  */
@@ -162,6 +201,20 @@ function formatMs(ms) {
   const m = Math.floor(total / 60).toString().padStart(2, '0')
   const s = (total % 60).toString().padStart(2, '0')
   return `${m}:${s}`
+}
+
+/**
+ * Format milliseconds as an elapsed counter, flooring to avoid jumping ahead.
+ * Outputs H:MM:SS when the total is >= 1 hour (e.g. "1:15:00"), MM:SS otherwise (e.g. "25:00").
+ * @param {number} ms
+ * @returns {string}
+ */
+function formatElapsedMs(ms) {
+  const total = Math.floor(ms / 1000)
+  const h = Math.floor(total / 3600)
+  const m = Math.floor((total % 3600) / 60).toString().padStart(2, '0')
+  const s = (total % 60).toString().padStart(2, '0')
+  return h > 0 ? `${h}:${m}:${s}` : `${m}:${s}`
 }
 
 // ─── Phase text ──────────────────────────────────────────────────────────────
@@ -236,7 +289,6 @@ function updateControls(phase) {
   const isBreak  = phase === 'SHORT_BREAK' || phase === 'LONG_BREAK'
   const isIdle   = phase === 'IDLE' || phase === 'BREAK_PROMPT'
 
-  // Play icon (triangle) vs Pause icon (two rects)
   if (isIdle || isPaused) {
     // Show play triangle
     playPauseIcon.setAttribute('d', 'M4 2 L14 8 L4 14 Z')
@@ -279,6 +331,52 @@ function formatDuration(ms) {
   return `${hours}h ${minutes}m`
 }
 
+// ─── Earnings card ────────────────────────────────────────────────────────────
+
+/**
+ * Compute earnings from focus time and an hourly rate, rounded to 2 decimal places.
+ * Returns 0 when either argument is zero or negative.
+ * Mirrors the pure function in StatsAggregator.ts — no imports available in webview.
+ * @param {number} focusMs
+ * @param {number} hourlyRate
+ * @returns {number}
+ */
+function computeEarningsJs(focusMs, hourlyRate) {
+  if (focusMs <= 0 || hourlyRate <= 0) return 0
+  return Math.round((focusMs / 3600000) * hourlyRate * 100) / 100
+}
+
+/**
+ * Render (or hide) the earnings card.
+ * Today earnings = (todayStats.totalFocusMs + elapsedMs if FOCUS) × rate.
+ * Monthly earnings = (monthlyFocusMs + elapsedMs if FOCUS) × rate.
+ * elapsedMs is only added when the current phase is FOCUS to keep the live counter accurate.
+ * @param {object} state - Full stateUpdate payload.
+ */
+function renderEarnings(state) {
+  if (!earningsSectionEl) return
+
+  const config = state.config || {}
+  const enabled = config.salaryCalculatorEnabled || false
+
+  earningsSectionEl.hidden = !enabled
+  if (!enabled) return
+
+  const hourlyRate = config.hourlyRate || 0
+  const symbol = config.currencySymbol || '$'
+  // Add elapsed only during an active FOCUS phase so the figure ticks in real time
+  const liveMs = state.phase === 'FOCUS' ? (state.elapsedMs || 0) : 0
+
+  const todayFocusMs = (state.todayStats ? state.todayStats.totalFocusMs || 0 : 0) + liveMs
+  const monthlyFocusMs = (state.monthlyFocusMs || 0) + liveMs
+
+  const todayEarnings  = computeEarningsJs(todayFocusMs, hourlyRate)
+  const monthEarnings  = computeEarningsJs(monthlyFocusMs, hourlyRate)
+
+  if (earningsTodayEl)  earningsTodayEl.textContent  = `${symbol}${todayEarnings.toFixed(2)}`
+  if (earningsMonthEl)  earningsMonthEl.textContent  = `${symbol}${monthEarnings.toFixed(2)}`
+}
+
 // ─── Week chart ───────────────────────────────────────────────────────────────
 
 /**
@@ -306,7 +404,6 @@ function renderWeekChart(weekStats) {
 
     const label = document.createElement('div')
     label.className = 'chart-label'
-    // Show day abbreviation from the date string "YYYY-MM-DD"
     const parts = day.date.split('-')
     if (parts.length === 3) {
       const d = new Date(Number(parts[0]), Number(parts[1]) - 1, Number(parts[2]))
@@ -348,6 +445,23 @@ function setToggle(el, value) {
   el.setAttribute('aria-checked', value ? 'true' : 'false')
 }
 
+/**
+ * Enable or disable a toggle button (read-only when disabled).
+ * When disabled the button shows reduced opacity and ignores clicks.
+ * @param {HTMLElement|null} el
+ * @param {boolean} disabled
+ */
+function setToggleDisabled(el, disabled) {
+  if (!el) return
+  if (disabled) {
+    el.setAttribute('disabled', 'true')
+    el.setAttribute('aria-disabled', 'true')
+  } else {
+    el.removeAttribute('disabled')
+    el.removeAttribute('aria-disabled')
+  }
+}
+
 /** Send a config field update to the extension. @param {Partial<object>} partial */
 function sendConfig(partial) {
   vscode.postMessage({ type: 'updateConfig', payload: partial })
@@ -372,8 +486,8 @@ function wireSteppers(minusEl, plusEl, valueEl, min, max, configKey) {
   }
 }
 
-wireSteppers(focusMinusEl,      focusPlusEl,      focusValueEl,      1,  120, 'focusDuration')
-wireSteppers(shortBreakMinusEl, shortBreakPlusEl, shortBreakValueEl, 1,  30,  'shortBreakDuration')
+wireSteppers(focusMinusEl,      focusPlusEl,      focusValueEl,      5,  120, 'focusDuration')
+wireSteppers(shortBreakMinusEl, shortBreakPlusEl, shortBreakValueEl, 5,  30,  'shortBreakDuration')
 wireSteppers(longBreakMinusEl,  longBreakPlusEl,  longBreakValueEl,  5,  60,  'longBreakDuration')
 wireSteppers(sessionsMinusEl,   sessionsPlusEl,   sessionsValueEl,   2,  8,   'sessionsBeforeLongBreak')
 
@@ -392,6 +506,21 @@ wireToggle(toggleAutoBreaksEl,        'autoStartBreaks')
 wireToggle(toggleAutoFocusEl,         'autoStartFocus')
 wireToggle(toggleActivityDetectionEl, 'activityDetectionEnabled')
 wireToggle(toggleBlockEditorEl,       'blockEditor')
+wireToggle(toggleSalaryCalculatorEl,  'salaryCalculatorEnabled')
+
+if (inputHourlyRateEl) {
+  inputHourlyRateEl.addEventListener('change', function () {
+    const v = Math.max(0, Number(inputHourlyRateEl.value) || 0)
+    inputHourlyRateEl.value = String(v)
+    sendConfig({ hourlyRate: v })
+  })
+}
+
+if (inputCurrencySymbolEl) {
+  inputCurrencySymbolEl.addEventListener('change', function () {
+    sendConfig({ currencySymbol: inputCurrencySymbolEl.value })
+  })
+}
 
 // ─── Control buttons ──────────────────────────────────────────────────────────
 

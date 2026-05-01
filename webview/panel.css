@@ -379,3 +379,39 @@ section {
   outline: 1px solid var(--vscode-focusBorder);
   outline-offset: 2px;
 }
+
+/* Disabled toggle — shown when the setting is read-only (e.g. blockEditor is forced off in Flow Mode) */
+.toggle[disabled] {
+  opacity: 0.4;
+  cursor: not-allowed;
+  pointer-events: none;
+}
+
+/* ─── Salary inputs ─────────────────────────────────────────────── */
+
+.salary-settings {
+  border-top: 1px solid var(--vscode-editorWidget-border);
+  margin-top: 4px;
+  padding-top: 4px;
+}
+
+.salary-input {
+  font-family: var(--vscode-font-family);
+  font-size: var(--vscode-font-size);
+  color: var(--vscode-input-foreground);
+  background-color: var(--vscode-input-background);
+  border: 1px solid var(--vscode-input-border, var(--vscode-editorWidget-border));
+  border-radius: 3px;
+  padding: 3px 6px;
+  width: 80px;
+  text-align: right;
+}
+
+.salary-input--symbol {
+  width: 48px;
+}
+
+.salary-input:focus {
+  outline: 1px solid var(--vscode-focusBorder);
+  outline-offset: -1px;
+}

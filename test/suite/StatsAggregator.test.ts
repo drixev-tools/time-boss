@@ -1,6 +1,7 @@
 import * as assert from 'assert'
 import {
   computeDayStats,
+  computeEarnings,
   computeFocusPercentage,
   formatDuration,
   getTodayDateString
@@ -136,6 +137,49 @@ suite('StatsAggregator', () => {
 
     test('60_000ms (1m 0s) → "1m"', () => {
       assert.strictEqual(formatDuration(60_000), '1m')
+    })
+  })
+
+  suite('computeEarnings', () => {
+    test('1 hour at $50/hr → 50', () => {
+      assert.strictEqual(computeEarnings(3_600_000, 50), 50)
+    })
+
+    test('30 minutes at $40/hr → 20', () => {
+      assert.strictEqual(computeEarnings(1_800_000, 40), 20)
+    })
+
+    test('0 ms → 0 regardless of rate', () => {
+      assert.strictEqual(computeEarnings(0, 100), 0)
+    })
+
+    test('zero hourly rate → 0', () => {
+      assert.strictEqual(computeEarnings(3_600_000, 0), 0)
+    })
+
+    test('negative focusMs → 0', () => {
+      assert.strictEqual(computeEarnings(-1000, 50), 0)
+    })
+
+    test('negative hourlyRate → 0', () => {
+      assert.strictEqual(computeEarnings(3_600_000, -10), 0)
+    })
+
+    test('result has at most two decimal places', () => {
+      // 1h 1s = 3_601_000ms at $100/hr → 100.027... → rounded to 100.03
+      const result = computeEarnings(3_601_000, 100)
+      const decimals = (result.toString().split('.')[1] ?? '').length
+      assert.ok(decimals <= 2, `Expected ≤ 2 decimal places but got ${decimals} in ${result}`)
+    })
+
+    test('fractional earnings round correctly — 10 min at $60/hr → 10', () => {
+      // 600_000ms / 3_600_000 * 60 = 10.0
+      assert.strictEqual(computeEarnings(600_000, 60), 10)
+    })
+
+    test('fractional earnings that need rounding — 1 min at $1/hr → 0.02', () => {
+      // 60_000 / 3_600_000 * 1 = 0.01666... → 0.02
+      assert.strictEqual(computeEarnings(60_000, 1), 0.02)
     })
   })
 

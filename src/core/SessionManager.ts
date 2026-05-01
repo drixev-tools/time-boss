@@ -12,6 +12,13 @@ export class SessionManager extends EventEmitter {
   private completedFocusCount: number = 0
   private isFlowMode: boolean = false
   private lastTickAt: number = 0
+  // Tracks the type of session that most recently completed, used by extendSession()
+  // to restart the timer from BREAK_PROMPT phase when the timer is already IDLE.
+  private lastCompletedSessionType: SessionType | null = null
+  // Accumulates the total elapsed time across all completed sessions while flow mode
+  // is continuously active. Incremented on each flowSessionEnd cycle. Resets to 0
+  // when flow mode is turned off or stop() is called. Never resets between auto-continue cycles.
+  private flowTotalElapsedMs: number = 0
 
   // Stored handlers so dispose() can remove exactly these listeners — not all listeners (typescript_patterns.md §9)
   private readonly _onTick = (remainingMs: number): void => this.onTick(remainingMs)
@@ -35,6 +42,14 @@ export class SessionManager extends EventEmitter {
   emit(event: 'tick', remainingMs: number, phase: SessionPhase): boolean
   emit(event: 'breakPrompt', breakType: BreakType): boolean
   emit(event: 'focusPrompt', breakType: BreakType): boolean
+  /**
+   * Emitted instead of breakPrompt/focusPrompt when Flow Mode is ON.
+   * `sessionType` is the type of session that just completed.
+   * `totalElapsedMs` is the **total accumulated** elapsed time across all completed flow
+   * cycles since flow mode was last activated. Used by the toast to show the running
+   * total (e.g. "Flow focus: 1:15:00 — keep going!"), not just the per-session duration.
+   */
+  emit(event: 'flowSessionEnd', sessionType: SessionType, totalElapsedMs: number): boolean
   emit(event: string | symbol, ...args: unknown[]): boolean {
     return super.emit(event, ...args)
   }
@@ -107,11 +122,34 @@ export class SessionManager extends EventEmitter {
     }
     this.timer.stop()
     this.finalizeSession(false)
+    // Reset flow accumulator — stopping ends the continuous flow run
+    this.flowTotalElapsedMs = 0
     this.setPhase(SessionPhase.IDLE)
   }
 
-  /** Extend the current session by the given number of minutes. */
+  /**
+   * Extend the current session by the given number of minutes.
+   *
+   * When called while a session is actively running or paused, this simply adds time
+   * to the live timer (no restart needed).
+   *
+   * When called from BREAK_PROMPT phase the timer is already IDLE (it reached 0 and
+   * was reset). In this case a new session of the same type is started so the status
+   * bar resumes counting and the session record is saved correctly.
+   */
   extendSession(minutes: number): void {
+    if (this.phase === SessionPhase.BREAK_PROMPT && this.lastCompletedSessionType !== null) {
+      // Timer is IDLE after completion — restart it for the same session type
+      const durationMs = minutes * 60_000
+      const session = this.buildSession(this.lastCompletedSessionType, durationMs)
+      this.currentSession = session
+      this.lastTickAt = Date.now()
+      this.timer.start(durationMs)
+      const resumePhase = this.sessionTypeToPhase(this.lastCompletedSessionType)
+      this.setPhase(resumePhase)
+      this.emit('sessionStart', session)
+      return
+    }
     this.timer.extend(minutes * 60_000)
   }
 
@@ -153,6 +191,15 @@ export class SessionManager extends EventEmitter {
     return this.isFlowMode
   }
 
+  /**
+   * Return the total accumulated elapsed time (ms) across all completed flow mode sessions
+   * since flow mode was last activated. This value is 0 when flow mode is inactive.
+   * It is used by the sidebar to display an ever-growing counter across cycles.
+   */
+  getFlowTotalElapsedMs(): number {
+    return this.flowTotalElapsedMs
+  }
+
   /** Return aggregated stats for today. */
   getTodayStats(): DayStats {
     const today = this.getLocalDateString(Date.now())
@@ -179,6 +226,10 @@ export class SessionManager extends EventEmitter {
   toggleFlowMode(): void {
     this.isFlowMode = !this.isFlowMode
     this.config = { ...this.config, flowModeEnabled: this.isFlowMode }
+    // When turning flow mode OFF, reset the accumulated counter — the flow run has ended.
+    if (!this.isFlowMode) {
+      this.flowTotalElapsedMs = 0
+    }
     // Write only the changed key to VS Code settings so the Settings UI reflects the toggle
     this.storage.saveConfig({ flowModeEnabled: this.isFlowMode }).catch(() => { /* fire-and-forget */ })
     // Emit the display phase so UI consumers (status bar, sidebar) reflect the new flow state
@@ -224,36 +275,49 @@ export class SessionManager extends EventEmitter {
   }
 
   private onTimerComplete(): void {
-    // Capture session type before finalizeSession nulls currentSession
+    // Capture session type and elapsed durations before finalizeSession nulls currentSession.
+    // durationActual accumulates real elapsed time excluding pauses.
     const completedType = this.currentSession?.type ?? null
+    const completedElapsedMs = this.currentSession?.durationActual ?? 0
+    // Store for extendSession() — needed when the user extends from BREAK_PROMPT
+    // phase where the timer is already IDLE and must be restarted.
+    this.lastCompletedSessionType = completedType
     this.finalizeSession(true)
 
     const isBreakSession =
       completedType === SessionType.SHORT_BREAK ||
       completedType === SessionType.LONG_BREAK
 
-    // Flow mode suppresses prompt events only when blockEditor is NOT enabled.
-    // When blockEditor is true the user explicitly opted in to modal interruptions,
-    // so prompts are emitted even during flow mode — extension.ts will show modal dialogs.
-    const suppressForFlowMode = this.isFlowMode && !this.config.blockEditor
+    // When Flow Mode is ON, action-based prompt events are always suppressed.
+    // The next FOCUS session starts immediately (auto-continue) so the timer
+    // runs continuously. A soft no-button toast is emitted via 'flowSessionEnd'
+    // after the new session has started so listeners observe the live FOCUS phase.
+    // blockEditor is forced false per FR-14 — it cannot override this path.
+    if (this.isFlowMode) {
+      // Accumulate the completed session's actual elapsed time into the running total.
+      // This total is what the sidebar displays and what the toast message shows — it
+      // reflects the full continuous focus time since flow mode was last activated.
+      this.flowTotalElapsedMs += completedElapsedMs
+
+      // Transition through IDLE so startFocus() guard passes, then immediately
+      // start the next focus cycle. The IDLE→FOCUS transition is synchronous so
+      // the status bar never visually settles on IDLE between sessions.
+      this.phase = SessionPhase.IDLE
+      this.startFocus()
+      // Emit the toast notification after the new session is already running so
+      // that listeners observe the correct FOCUS / FLOW phase and a live timer.
+      // Pass flowTotalElapsedMs (the running total) so the toast shows the accumulated
+      // time across all cycles, not just the per-session duration.
+      this.emit('flowSessionEnd', completedType ?? SessionType.FOCUS, this.flowTotalElapsedMs)
+      return
+    }
 
     if (isBreakSession) {
-      // Break just ended — prompt to start next focus session
-      if (suppressForFlowMode) {
-        this.setPhase(SessionPhase.IDLE)
-        return
-      }
       this.setPhase(SessionPhase.BREAK_PROMPT)
       // Pass the completed break type so the handler can use the correct extend duration
       const completedBreakType =
         completedType === SessionType.LONG_BREAK ? BreakType.LONG_BREAK : BreakType.SHORT_BREAK
       this.emit('focusPrompt', completedBreakType)
-      return
-    }
-
-    // Focus session (or flow) just ended
-    if (suppressForFlowMode) {
-      this.setPhase(SessionPhase.IDLE)
       return
     }
 

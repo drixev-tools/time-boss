@@ -8,7 +8,7 @@ import { TimeBossStatusBar } from './ui/StatusBarItem'
 import { NotificationPanel } from './ui/NotificationPanel'
 import { SidebarPanel } from './ui/SidebarPanel'
 import { registerCommands } from './commands'
-import { BreakType, SessionPhase } from './utils/enums'
+import { BreakType, SessionPhase, SessionType } from './utils/enums'
 import { HISTORY_RETENTION_DAYS, IDLE_POLL_INTERVAL_MS } from './utils/constants'
 
 /**
@@ -59,7 +59,7 @@ export function activate(context: vscode.ExtensionContext): void {
     })
   )
 
-  // Wire break prompt — fires when a FOCUS session ends (suppressed by SessionManager in flow mode)
+  // Wire break prompt — fires when a FOCUS session ends (only when flow mode is OFF)
   sessionManager.on('breakPrompt', (breakType: BreakType) => {
     // Use void IIFE so the async work is awaited internally while keeping the event
     // handler synchronous. Errors are caught here — never thrown from the handler.
@@ -69,14 +69,17 @@ export function activate(context: vscode.ExtensionContext): void {
         // the setting change takes effect without restarting the extension.
         // When blockEditor is enabled the user explicitly opted in to a modal
         // dialog that holds focus until they take action — this is intentional.
+        // Note: breakPrompt is never emitted in flow mode (SessionManager suppresses it),
+        // so blockEditor is always the raw user setting here.
         const useModal = vscode.workspace.getConfiguration('TimeBoss').get<boolean>('blockEditor', false)
-        // extendMinutes comes from the current focus duration config so the button label
-        // and the actual extension amount always match (FR-02 / FR-04).
-        const extendMinutes = sessionManager.getConfig().focusDuration
-        // Pass flow mode so the notification shows a softer message when the user was
-        // in a flow state (only visible when blockEditor=true forces a modal).
-        const isFlowMode = sessionManager.getIsFlowMode()
-        const action = await notifications.showBreakPrompt(breakType, extendMinutes, useModal, isFlowMode)
+        const cfg = sessionManager.getConfig()
+        // extendMinutes comes from focusDuration so button label and extend amount match (FR-02 / FR-04).
+        const extendMinutes = cfg.focusDuration
+        // breakDurationMinutes is the upcoming break duration so the user knows what break
+        // is coming before choosing an action (FR-15).
+        const breakDurationMinutes =
+          breakType === BreakType.LONG_BREAK ? cfg.longBreakDuration : cfg.shortBreakDuration
+        const action = await notifications.showBreakPrompt(breakType, breakDurationMinutes, extendMinutes, useModal)
         switch (action) {
           case 'TAKE_BREAK': sessionManager.startBreak(breakType);          break
           case 'EXTEND':     sessionManager.extendSession(extendMinutes);   break
@@ -88,21 +91,18 @@ export function activate(context: vscode.ExtensionContext): void {
     })()
   })
 
-  // Wire focus prompt — fires when a BREAK session ends (suppressed by SessionManager in flow mode)
+  // Wire focus prompt — fires when a BREAK session ends (only when flow mode is OFF)
   sessionManager.on('focusPrompt', (breakType: BreakType) => {
     void (async (): Promise<void> => {
       try {
-        // Read blockEditor directly from VS Code configuration at notification time so
-        // the setting change takes effect without restarting the extension.
+        // Read blockEditor directly from VS Code configuration at notification time.
+        // focusPrompt is never emitted in flow mode, so no flow-mode override is needed.
         const useModal = vscode.workspace.getConfiguration('TimeBoss').get<boolean>('blockEditor', false)
         // extendMinutes comes from the break duration that just ended (FR-07 / FR-09).
         const cfg = sessionManager.getConfig()
         const extendMinutes =
           breakType === BreakType.LONG_BREAK ? cfg.longBreakDuration : cfg.shortBreakDuration
-        // Pass flow mode so the notification shows a softer message when the user was
-        // in a flow state (only visible when blockEditor=true forces a modal).
-        const isFlowMode = sessionManager.getIsFlowMode()
-        const action = await notifications.showFocusPrompt(extendMinutes, useModal, isFlowMode)
+        const action = await notifications.showFocusPrompt(extendMinutes, useModal)
         switch (action) {
           case 'START_FOCUS': sessionManager.startFocus();                  break
           case 'EXTEND':      sessionManager.extendSession(extendMinutes);  break
@@ -114,7 +114,18 @@ export function activate(context: vscode.ExtensionContext): void {
     })()
   })
 
-  // Register all commands — delegates to SessionManager and SidebarPanel
+  // Wire flow session end — fires when any session ends while Flow Mode is ON.
+  // Shows a soft no-button toast; blockEditor is ignored (forced false per FR-14).
+  sessionManager.on('flowSessionEnd', (sessionType: SessionType, durationMs: number) => {
+    void (async (): Promise<void> => {
+      try {
+        await notifications.showFlowModeToast(sessionType, durationMs)
+      } catch (err: unknown) {
+        logError('[TimeBoss] flowSessionEnd handler error', err)
+      }
+    })()
+  })
+
   registerCommands(context, sessionManager, sidebarPanel)
 
   vscode.workspace.onDidChangeConfiguration(event => {
@@ -131,7 +142,6 @@ export function activate(context: vscode.ExtensionContext): void {
         detector.disable()
       }
 
-      // Re-apply status bar visibility when showInStatusBar setting changes
       if (event.affectsConfiguration('TimeBoss.showInStatusBar')) {
         const show = vscode.workspace.getConfiguration('TimeBoss').get<boolean>('showInStatusBar', true)
         if (show) {

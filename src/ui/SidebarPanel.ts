@@ -2,7 +2,7 @@ import * as vscode from 'vscode'
 import { logError } from '../utils/log'
 import { SessionManager } from '../core/SessionManager'
 import { StorageService } from '../data/StorageService'
-import { SessionPhase } from '../utils/enums'
+import { SessionPhase, SessionType } from '../utils/enums'
 import { WebviewMessage, ExtensionMessage, StateUpdatePayload } from '../types'
 
 const EDITOR_WEBVIEW_VIEW_TYPE = 'TimeBoss.editorPanel'
@@ -22,7 +22,6 @@ export class SidebarPanel implements vscode.Disposable, vscode.WebviewViewProvid
   private panel: vscode.WebviewPanel | null = null
   private readonly disposables: vscode.Disposable[] = []
 
-  // Bound event handlers — stored so they can be removed in dispose()
   private readonly onTickBound: (remainingMs: number, phase: SessionPhase) => void
   private readonly onStateChangeBound: (phase: SessionPhase) => void
 
@@ -155,7 +154,6 @@ export class SidebarPanel implements vscode.Disposable, vscode.WebviewViewProvid
       undefined,
       this.disposables
     )
-    // When user closes the panel tab, clear the reference
     panel.onDidDispose(() => {
       this.panel = null
     }, null, this.disposables)
@@ -178,8 +176,6 @@ export class SidebarPanel implements vscode.Disposable, vscode.WebviewViewProvid
     )
     const nonce = this.getNonce()
 
-    // Read the static HTML shell and inject nonce + URIs
-    // We inline the body structure here so SidebarPanel controls the CSP header.
     return `<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -264,6 +260,21 @@ export class SidebarPanel implements vscode.Disposable, vscode.WebviewViewProvid
     <div class="chart" id="weekChart" aria-label="7-day activity chart"></div>
   </section>
 
+  <!-- ─── Earnings ────────────────────────────────────────────────── -->
+  <section class="earnings-section" id="earningsSection" hidden>
+    <h2 class="section-title">Earnings</h2>
+    <div class="stats-grid">
+      <div class="stat-item">
+        <span class="stat-value" id="earningsToday">$0.00</span>
+        <span class="stat-label">Today</span>
+      </div>
+      <div class="stat-item">
+        <span class="stat-value" id="earningsMonth">$0.00</span>
+        <span class="stat-label">This month</span>
+      </div>
+    </div>
+  </section>
+
   <!-- ─── Settings ─────────────────────────────────────────────────── -->
   <section class="settings-section">
     <h2 class="section-title">Settings</h2>
@@ -328,11 +339,51 @@ export class SidebarPanel implements vscode.Disposable, vscode.WebviewViewProvid
       <button class="toggle" id="toggleBlockEditor" role="switch" aria-checked="false" aria-label="Block editor on break"></button>
     </div>
 
+    <div class="setting-row">
+      <label class="toggle-label" for="toggleSalaryCalculator">Salary calculator</label>
+      <button class="toggle" id="toggleSalaryCalculator" role="switch" aria-checked="false" aria-label="Salary calculator"></button>
+    </div>
+
+    <div class="salary-settings" id="salarySettings" hidden>
+      <div class="setting-row">
+        <label class="setting-label" for="inputHourlyRate">Hourly rate</label>
+        <input class="salary-input" type="number" id="inputHourlyRate" min="0" step="0.01" value="0" aria-label="Hourly rate">
+      </div>
+      <div class="setting-row">
+        <label class="setting-label" for="inputCurrencySymbol">Currency symbol</label>
+        <input class="salary-input salary-input--symbol" type="text" id="inputCurrencySymbol" maxlength="5" value="$" aria-label="Currency symbol">
+      </div>
+    </div>
+
   </section>
 
   <script nonce="${nonce}" src="${jsUri}"></script>
 </body>
 </html>`
+  }
+
+  /**
+   * Sum all recorded focus milliseconds for the current calendar month using StorageService.
+   * Iterates every date from the 1st of the current month through today (inclusive).
+   */
+  private computeMonthlyFocusMs(): number {
+    const now = new Date()
+    const year = now.getFullYear()
+    const month = now.getMonth() // 0-based
+    const today = now.getDate()
+
+    let total = 0
+    for (let day = 1; day <= today; day++) {
+      const dateStr =
+        `${year}-${String(month + 1).padStart(2, '0')}-${String(day).padStart(2, '0')}`
+      const sessions = this.storage.getSessionsByDate(dateStr)
+      for (const s of sessions) {
+        if (s.type === SessionType.FOCUS || s.type === SessionType.FLOW) {
+          total += s.durationActual
+        }
+      }
+    }
+    return total
   }
 
   /**
@@ -356,16 +407,25 @@ export class SidebarPanel implements vscode.Disposable, vscode.WebviewViewProvid
         ? Math.min(1, 1 - remainingMs / session.durationTarget)
         : 0
 
+    // elapsedMs counts up from 0 — used by the sidebar to show an incrementing
+    // counter in Flow Mode instead of a countdown.
+    const elapsedMs = session && session.durationTarget > 0
+      ? Math.max(0, session.durationTarget - remainingMs)
+      : 0
+
     return {
       phase,
       remainingMs: Math.max(0, remainingMs),
+      elapsedMs,
+      flowTotalElapsedMs: this.sessionManager.getFlowTotalElapsedMs(),
       progressRatio: Math.max(0, progressRatio),
       sessionIndex: this.sessionManager.getSessionIndex(),
       totalSessions: config.sessionsBeforeLongBreak,
       isFlowMode: this.sessionManager.getIsFlowMode(),
       todayStats,
       weekStats,
-      config
+      config,
+      monthlyFocusMs: this.computeMonthlyFocusMs(),
     }
   }
 
@@ -398,7 +458,6 @@ export class SidebarPanel implements vscode.Disposable, vscode.WebviewViewProvid
   private handleWebviewMessage(msg: WebviewMessage): void {
     switch (msg.type) {
       case 'ready':
-        // Webview just loaded — send full current state immediately
         this.sendStateUpdate()
         break
 
@@ -407,7 +466,6 @@ export class SidebarPanel implements vscode.Disposable, vscode.WebviewViewProvid
         break
 
       case 'pause':
-        // Toggle: if paused → resume, otherwise → pause
         if (this.sessionManager.getPhase() === SessionPhase.PAUSED) {
           this.sessionManager.resume()
         } else {
