@@ -2,10 +2,10 @@
   "name": "time-boss",
   "displayName": "Time Boss",
   "description": "A focus timer that lives inside VS Code. It helps you work in focused blocks of time, take intentional breaks, and actually see how much you got done.",
-  "version": "0.3.1",
+  "version": "1.0.0",
   "publisher": "drixev",
   "license": "LICENSE.md",
-  "icon": "src/images/icon.png",
+  "icon": "images/icon.png",
   "engines": {
     "vscode": "^1.85.0"
   },
@@ -178,11 +178,11 @@
   },
   "scripts": {
     "vscode:prepublish": "npm run compile",
-    "compile": "tsc -p ./",
-    "watch": "tsc -watch -p ./",
+    "compile": "node esbuild.js --production",
+    "watch": "node esbuild.js --watch",
     "lint": "eslint src --ext ts",
     "test": "node ./out/test/runTest.js",
-    "package": "vsce package"
+    "package": "npm run vscode:prepublish && vsce package"
   },
   "devDependencies": {
     "@types/mocha": "^10.0.0",
@@ -197,6 +197,7 @@
     "glob": "^10.5.0",
     "mocha": "^10.0.0",
     "sinon": "^17.0.0",
-    "typescript": "~5.4.0"
+    "typescript": "~5.4.0",
+    "esbuild": "^0.28.0"
   }
 }

@@ -1,6 +1,5 @@
 # Source & tests — only compiled output (out/) ships
 src/**
-!src/images/**
 test/**
 out/test/**
 tsconfig.json
