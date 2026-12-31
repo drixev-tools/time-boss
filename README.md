@@ -72,11 +72,11 @@ See [LICENSE.md](./LICENSE.md).
 
 I built this extension to help others and keep it free.
 
-If it adds value to your workflow, feel free to support it with a small contribution.:
+If it adds value to your workflow, feel free to support it with a small contribution:
 - Star the repository
 - Share with other developers
 - Submit feedback and suggestions
-- [Buy me a coffe](https://buymeacoffee.com/drixev)
-- [Github Sponsor](https://github.com/sponsors/drixev)
+- [Buy me a coffee](https://buymeacoffee.com/drixev)
+- [GitHub Sponsors](https://github.com/sponsors/drixev)
 
 ---

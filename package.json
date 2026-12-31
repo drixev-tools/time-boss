@@ -4,7 +4,7 @@
   "description": "A focus timer that lives inside VS Code. It helps you work in focused blocks of time, take intentional breaks, and actually see how much you got done.",
   "version": "1.0.0",
   "publisher": "drixev",
-  "license": "LICENSE.md",
+  "license": "SEE LICENSE IN LICENSE.md",
   "icon": "images/icon.png",
   "engines": {
     "vscode": "^1.85.0"
